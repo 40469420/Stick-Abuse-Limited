@@ -1,6 +1,6 @@
 # Controller firmware
 
-The Firmware page supports the GameSir G7 Pro 8K over direct USB. Original controller images **2.1.0** (from Connect 1.11.1) and **2.2.9** (from Connect 1.16.7) are included. Receivers are not flashed. GameSir Connect must be installed for its original updater library, which is not redistributed.
+The Firmware page supports the GameSir G7 Pro 8K over direct USB. Original controller images **2.1.0** (from Connect 1.11.1) **2.2.9** (from Connect 1.16.7) and **2.3.9** (from Connect 1.17.7) are included. Receivers are not flashed. GameSir Connect must be installed for its original updater library, which is not redistributed.
 
 Read the disclaimer and click **I understand Machi** to unlock the controls. Validate an image, accept the per-flash risk checkbox, and type the exact `FLASH <version>` confirmation. Save or discard unsaved profile edits. Fully quit Connect, including its tray process, before flashing.
 
@@ -24,3 +24,14 @@ Only open Connect after the Stick Labs updater has finished or stopped. Connect 
 The x86 host reserves 2 MB of native stack. Windows PowerShell's 256 KB default reproducibly caused `0xC00000FD` in the vendor device-query routine; the same fixed invalid-drive call completes normally in the replacement host. The vendor DLL is not patched. Firmware data stays pinned for the worker lifetime. A disconnect I/O error during Quick Update is logged and does not skip independent update-mode detection.
 
 Tests cover hash rejection, progress parsing, profile backups, operation/quit locks, handoff errors, host architecture/stack size, and worker success/error handling. Fake-hardware and invalid-drive checks do not flash a connected controller.
+
+## Connect 1.17.7 packages
+
+G7 Pro 8K 2.3.9 and experimental Tarantula 8K 2.4.9 are available alongside the older versions. Both Key and No_Key files are bundled and hash-allowlisted; version buttons select Key. Receiver firmware remains excluded. The native inspect-only test checks the new image identities and versions without querying or writing a device. Tarantula hardware flashing and recovery remain untested. Return-image preflight references remain G7 2.2.9 and Tarantula 2.4.3.
+
+| Image | SHA-256 |
+| --- | --- |
+| `GS_G7_Pro_CE_DV_V239_Key.ufw` | `aff23b623e02cd02fc510c7432a5fd0f27d071bd1eb991f9a4ae310f3e9c66f4` |
+| `GS_G7_Pro_CE_DV_V239_No_Key.ufw` | `34fa51b4ed78dab8d91c7c108faef586bfe09565d0eba7741b563bac29a86cbd` |
+| `GS_T3CE_V249_Key.ufw` | `f1f7d912ede9fcb383f4260f270d3922ebe754d0f19db4f656b46f1e683049c0` |
+| `GS_T3CE_V249_No_Key.ufw` | `cb6929a9e0f49acacb294b484f2113e3c5af7b28e944b81ceb3312a78ee971b4` |

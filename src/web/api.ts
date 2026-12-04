@@ -1,3 +1,4 @@
+import { version } from '../../package.json'
 import {Controller} from '../main/controller'
 import {listCommunityProfiles,downloadCommunityProfile} from '../main/community'
 import {devices,discover,remember} from './transport'
@@ -45,7 +46,7 @@ export function installWebApi():void {
      return selectedDevices.filter(compatible).map(d=>discover().find(c=>c.path===remember(d))!)
    },
    discover:async()=>{for(const d of await hid?.getDevices()??[])if(compatible(d))remember(d);return discover()},
-   connect:(path)=>operation(async()=>{if(!devices.has(path))throw Error('Select a controller first.');selected=path;try{return await controller.connect(path)}catch(e){selected=null;throw e}}),
+   connect:(path)=>operation(async()=>{if(!devices.has(path))throw Error('Select a controller first.');selected=path;try{return await controller.connect(path,identifyModel(devices.get(path)?.productName,devices.get(path)?.productId)?.id)}catch(e){selected=null;throw e}}),
    disconnect:()=>operation(async()=>{await controller.exitConfig(true);controller.disconnect();selected=null;return true}),
    readProfile:(slot,total=1070)=>operation(async()=>{if(!Number.isInteger(total)||total<100||total>4096||!Number.isInteger(slot)||slot<1||slot>32)throw Error('Invalid profile read');const bytes=await controller.readProfile(slot,total);return {bytes:bytesToB64(bytes),length:bytes.length}}),
    writeProfile:(slot,base64,length=1070)=>operation(async()=>{
@@ -63,7 +64,7 @@ export function installWebApi():void {
    startMacroRecording:async(id)=>{
      const device=selected?devices.get(selected):null, sample=controller.latestInput
      if(busy||recording)throw Error('Finish the current operation first.')
-     if(!device||identifyModel(device.productName,device.productId)?.id!=='G7ProCE')throw Error('Controller recording requires a G7 Pro 8K.')
+     if(!device||!['G7ProCE','T3CE'].includes(identifyModel(device.productName,device.productId)?.id??''))throw Error('Controller recording requires a G7 Pro 8K or Tarantula 8K.')
      if(!sample?.live||!sample.recordKeys||Date.now()-sample.timestamp>1000)throw Error('Wait for live controller input.')
      if(sample.recordKeys.length)throw Error('Release all controller buttons first.')
      recording={id,recorder:new SequenceRecorder(),started:performance.now(),last:Date.now(),error:null};return true
@@ -75,8 +76,9 @@ export function installWebApi():void {
      if(!controller.isOpen||Date.now()-captured.last>1000||performance.now()-captured.started>30000)throw Error('Recording expired or input went stale.')
      return captured.recorder.finish(performance.now())
    },
+   virtualKeyboardRecording:async()=>true,
    cancelMacroRecording:async(id)=>{if(recording?.id===id)recording=null;return true},
-   version:async()=> '3.1.0 · WebHID beta',
+   version:async()=> `${version} · WebHID`,
    openExternal:async(url)=>{if(!/^https:\/\//.test(url))throw Error('Blocked URL');window.open(url,'_blank','noopener,noreferrer');return true},
    flyClose:async()=>true,
    pureRawStatus:async()=>({enabled:false,running:false,message:DESKTOP_REQUIRED}),

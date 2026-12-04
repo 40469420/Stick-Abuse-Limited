@@ -1,22 +1,22 @@
 {
   "name": "g7-stick-lab",
-  "version": "3.1.0",
+  "version": "4.0.0",
   "description": "Stick-Abuse-Limited - controller tuning, RC filters, bindings, macros, triggers, gyro and calibration",
   "main": "out/main/index.js",
   "author": "Kai",
   "license": "MIT",
   "scripts": {
     "dev": "electron-vite dev",
-    "build": "electron-vite build",
+    "build": "node scripts/build-virtual-host.mjs && electron-vite build",
     "start": "electron-vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
-    "test": "node scripts/test.mjs && node tests/bench-native.mjs && node tests/lifecycle.mjs && node tests/terms.mjs && node tests/macros-ui.mjs && node tests/leadjoy-worker.mjs && node tests/deeppoll-native.mjs",
-    "dist": "node scripts/build-firmware-host.mjs && electron-vite build && electron-builder --win",
-    "dist:portable": "node scripts/build-firmware-host.mjs && electron-vite build && electron-builder --win portable",
+    "test": "node scripts/test.mjs && node tests/bench-native.mjs && node tests/lifecycle.mjs && node tests/terms.mjs && node tests/macros-ui.mjs && node tests/virtual-service.mjs && node tests/virtual-native.mjs && node tests/hidhide.mjs && node tests/hidhide-native.mjs && node tests/leadjoy-worker.mjs && node tests/deeppoll-native.mjs && node tests/firmware-native.mjs",
+    "dist": "node scripts/build-virtual-host.mjs && node scripts/build-firmware-host.mjs && electron-vite build && electron-builder --win",
+    "dist:portable": "node scripts/build-virtual-host.mjs && node scripts/build-firmware-host.mjs && electron-vite build && electron-builder --win portable",
     "web:dev": "vite --config vite.web.config.ts",
     "web:build": "vite build --config vite.web.config.ts",
     "web:preview": "vite preview --config vite.web.config.ts --host 127.0.0.1 --port 4193",
-    "test:web": "node tests/webhid.mjs"
+    "test:web": "node tests/webhid.mjs && node tests/web-ui.mjs"
   },
   "dependencies": {
     "electron-updater": "^6.8.9",
@@ -42,7 +42,8 @@
     "win": {
       "icon": "build/icon.ico",
       "target": [
-        "nsis"
+        "nsis",
+        "portable"
       ]
     },
     "files": [
@@ -53,6 +54,7 @@
       "build/firmware/**/*",
       "package.json",
       "scripts/flybridge.py",
+      "build/virtual/**/*",
       "node_modules/node-hid/**/*",
       "node_modules/pkg-prebuilds/**/*"
     ],
@@ -73,6 +75,10 @@
         "repo": "Stick-Abuse-Limited"
       }
     ],
-    "npmRebuild": false
+    "npmRebuild": false,
+    "releaseInfo": {
+      "releaseName": "Stick Abuse 4.0: Adderall (Lite)",
+      "releaseNotesFile": "RELEASE-NOTES.md"
+    }
   }
 }

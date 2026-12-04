@@ -7,6 +7,7 @@ on:
       - 'vite.web.config.ts'
       - 'package*.json'
       - 'tests/webhid*'
+      - 'tests/web-*'
       - '.github/workflows/pages.yml'
   workflow_dispatch:
 permissions:
@@ -28,6 +29,7 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm run test:web
+      - run: node tests/terms.mjs && node tests/macros-ui.mjs
       - uses: actions/configure-pages@v5
         id: pages
       - run: npm run web:build
