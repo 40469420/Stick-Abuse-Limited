@@ -1,4 +1,5 @@
-import { SimulatedController, VirtualFeatureWarning } from './SimulatedController'
+import { Navigation } from './Navigation'
+import { SimulatedController } from './SimulatedController'
 import type { VirtualConfig, VirtualStatus } from '@shared/virtual-controller'
 import { ProfilesPage } from './ProfilesPage'
 import appIcon from './assets/app-icon.png'
@@ -57,7 +58,6 @@ const PAGE_INFO = {
   macros: ['Macros', 'Record, arrange and time a button sequence.'],
   simulated: ['Simulated controller', 'Optional virtual output and PC-side macros.'],
   profiles: ['Profiles', 'Manage controller backups and browse community profiles.'],
-  shapes: ['Stick Shapes bench', 'Experimental stick processing modes.'],
   lab: ['Labs', 'Measure input timing, stick behavior and bit-depth changes.'],
   steam: ['Steam export', 'Design settings and export them to installed Steam games.'],
   calibrate: ['Calibration', 'Choose a workflow and follow the controller’s progress.'],
@@ -932,17 +932,25 @@ export function AppContent(): JSX.Element {
   const [savedAt, setSavedAt] = useState<{ slot: number; at: number } | null>(null)
   const [flyId, setFlyId] = useState<FlyIdentity | null>(null)
   const [virtualStatus,setVirtualStatus] = useState<VirtualStatus|null>(null)
-  const [virtualWarning,setVirtualWarning] = useState(false)
+  const [virtualToast, setVirtualToast] = useState(false)
+  const virtualToastTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  useEffect(() => () => { if (virtualToastTimer.current) clearTimeout(virtualToastTimer.current) }, [])
+  function notifyVirtualRequired(): void {
+    setVirtualToast(true)
+    if (virtualToastTimer.current) clearTimeout(virtualToastTimer.current)
+    virtualToastTimer.current = setTimeout(() => setVirtualToast(false), 4000)
+  }
   const [pcMacros,setPcMacros] = useState(false)
   const [virtualSaving,setVirtualSaving] = useState(false)
-  const [gyroOpen, setGyroOpen] = useState(false)
+  const [tuningSection, setTuningSection] = useState<'sticks' | 'triggers' | 'device' | 'gyro'>('sticks')
   const [calibrationView, setCalibrationView] = useState<'guided' | 'center'>('guided')
-  const [tab, setTab] = useState<'sticks' | 'rc' | 'bindings' | 'macros' | 'profiles' | 'lab' | 'steam' | 'calibrate' | 'firmware' | 'marius' | 'shapes' | 'simulated'>('sticks')
+  const [tab, setTab] = useState<'sticks' | 'rc' | 'bindings' | 'macros' | 'profiles' | 'lab' | 'steam' | 'calibrate' | 'firmware' | 'marius' | 'simulated'>('sticks')
+  useEffect(() => { setTuningSection('sticks') }, [model?.id])
   useEffect(()=>{let alive=true;void api().virtualStatus().then(s=>{if(alive)setVirtualStatus(s)}).catch(()=>undefined);const off=api().on('virtual:status',s=>{if(alive)setVirtualStatus(s as VirtualStatus)});return()=>{alive=false;off()}},[])
-  useEffect(()=>{if(!virtualStatus?.active)setPcMacros(false)},[virtualStatus?.active])
+  useEffect(() => { setPcMacros(false) }, [model?.id])
   useEffect(()=>{if(model&&['G7ProCE','T3CE'].includes(model.id)&&!virtualStatus?.active){void api().virtualModel(model.id).then(setVirtualStatus).catch(()=>undefined)}},[model?.id,virtualStatus?.active])
-  async function savePcMacros(config:VirtualConfig):Promise<void>{setVirtualSaving(true);try{setVirtualStatus(await api().virtualSave(config))}finally{setVirtualSaving(false)}}
-  function choosePcMacros():void{if(virtualStatus?.active&&virtualStatus.config.model===model?.id)setPcMacros(true);else setVirtualWarning(true)}
+  async function savePcMacros(config:VirtualConfig):Promise<void>{if(!virtualStatus?.active)notifyVirtualRequired();setVirtualSaving(true);try{setVirtualStatus(await api().virtualSave(config))}finally{setVirtualSaving(false)}}
+  function choosePcMacros():void{if(virtualStatus?.config.model===model?.id)setPcMacros(true);else setTab('simulated')}
   // Virtual sticks for pad-less Steam shaping: real packets, never written
   // to hardware — the Steam exporter reads these when no profile is loaded.
   const [vSticks] = useState(() => {
@@ -1358,29 +1366,17 @@ export function AppContent(): JSX.Element {
 
   return (
     <div className="app">
-      {virtualWarning&&<VirtualFeatureWarning no={()=>setVirtualWarning(false)} yes={()=>{setVirtualWarning(false);setTab('simulated')}}/>}
+      <a className="skip-link" href="#workspace">Skip to workspace</a>
+      {virtualToast && <div className="app-toast" role="status" aria-live="polite"><span>Simulated controller must be turned ON</span><button aria-label="Dismiss notification" onClick={() => setVirtualToast(false)}>×</button></div>}
       <aside className="sidebar">
         <div className="brand">
-          <h1 className="app-brand"><span>Stick Abuse</span><button className="app-brand-link" title="Open Stick Abuse on GitHub" aria-label="Open Stick Abuse on GitHub" onClick={() => void api().openExternal('https://github.com/40469420/Stick-Abuse-Limited')}><img className="app-brand-icon" src={appIcon} alt="" aria-hidden="true" /></button></h1>
+          <h1 className="app-brand"><span>Stick Abuse<small>Controller workspace</small></span><button className="app-brand-link" title="Open Stick Abuse on GitHub" aria-label="Open Stick Abuse on GitHub" onClick={() => void api().openExternal('https://github.com/40469420/Stick-Abuse-Limited')}><img className="app-brand-icon" src={appIcon} alt="" aria-hidden="true" /></button></h1>
         </div>
-        <nav className="nav">
-          <div className="nav-group"><h4>Controller</h4>
-            <button className={`nav-item${tab === 'sticks' ? ' active' : ''}`} onClick={() => setTab('sticks')}>Tuning</button>
-            <button className={`nav-item${tab === 'calibrate' ? ' active' : ''}`} onClick={() => setTab('calibrate')}>Calibration</button>
-            <button className={`nav-item${tab === 'bindings' ? ' active' : ''}`} onClick={() => setTab('bindings')}>Keybindings</button>
-            <button className={`nav-item${tab === 'macros' ? ' active' : ''}`} onClick={() => setTab('macros')}>Macros</button>
-          </div>
-          <div className="nav-group"><h4>Data</h4>
-            <button className={`nav-item${tab === 'simulated' ? ' active' : ''}`} onClick={()=>setTab('simulated')}>Simulated controller</button>
-            <button className={`nav-item${tab === 'profiles' ? ' active' : ''}`} onClick={() => setTab('profiles')}>Profiles</button>
-            <button className={`nav-item${['lab','shapes','steam','marius'].includes(tab) ? ' active' : ''}`} onClick={() => setTab('lab')}>Labs</button>
-          </div>
-          <div className="nav-group advanced-nav"><h4>RC Filtering / Firmware</h4><p>Filter controls and experimental firmware tools.</p>
-            <button className={`nav-item${tab === 'rc' ? ' active' : ''}`} onClick={() => setTab('rc')}>RC Filtering</button>
-            <button className={`nav-item${tab === 'firmware' ? ' active' : ''}`} onClick={() => setTab('firmware')}>Firmware</button>
-          </div>
-        </nav>
-        <div className="stack" style={{ gap: 10 }}>
+        <Navigation page={tab} onChange={setTab} />
+        <details className="device-panel" open={!connected}>
+          <summary><span className={`dot ${connected ? 'good' : ''}`} /><span>{connected ? model?.marketingName ?? 'Controller connected' : 'Connect a controller'}</span><span className="device-chevron">⌄</span></summary>
+          <div className="stack device-panel-body" style={{ gap: 10 }}>
+
           <button className="btn ghost sm" onClick={() => void refresh()}>Rescan USB</button>
           <button
             className="btn ghost sm"
@@ -1443,12 +1439,14 @@ export function AppContent(): JSX.Element {
             </div>
           )}
         </div>
+        </details>
         <div className="status-bar">
           <div className="status-row">
             <span className={`dot ${connected ? 'good' : 'bad'}`} />
             {connected ? 'Connected' : 'Disconnected'}
             {appVersion && <span style={{ color: 'var(--text-3)' }}>v{appVersion}</span>}
           </div>
+          <details className="app-credits"><summary>About Stick Abuse</summary>
           <div className="status-row" style={{ marginTop: 8 }}>
             <span style={{ fontSize: 11.5, color: 'var(--text-3)' }}>Developed by RealKiyoshi · Forked by @Machixo</span>
           </div>
@@ -1462,15 +1460,19 @@ export function AppContent(): JSX.Element {
             YouTube
           </button>
           <button type="button" className="btn ghost sm" onClick={() => void api().openExternal('https://x.com/Machixo').catch(() => undefined)}>X @Machixo</button></div>
+          </details>
         </div>
       </aside>
       <main className="main">
         <header className="topbar">
-          <div className="row" style={{ gap: 12 }}>
+          <div className="page-heading">
+            <span className="page-eyebrow">YOUR WORKSPACE</span>
             <h2>{PAGE_INFO[tab][0]}</h2>
             <span className="sub">{PAGE_INFO[tab][1]}</span>
           </div>
-          {modelId !== 'Apex5' && !['center', 'calibrate', 'firmware', 'marius', 'steam', 'profiles', 'simulated'].includes(tab) && !(tab === 'macros' && pcMacros) && <div className="row profile-toolbar" style={{ gap: 8 }}>
+          <span className={`connection-pill${connected ? ' connected' : ''}`}><span className={`dot ${connected ? 'good' : ''}`} />{connected ? model?.marketingName ?? 'Connected' : 'No controller connected'}</span>
+        </header>
+          {modelId !== 'Apex5' && !['center', 'calibrate', 'firmware', 'marius', 'steam', 'profiles', 'simulated'].includes(tab) && !(tab === 'macros' && pcMacros) && <div className="profile-toolbar">
             <span className="label">Editing profile</span>
             {[1, 2, 3, 4].map((s) => (
               <button
@@ -1493,8 +1495,7 @@ export function AppContent(): JSX.Element {
               </span>
             )}
           </div>}
-        </header>
-        <div className="content">
+        <div className="content" id="workspace" tabIndex={-1}>
           {slot === SHIFT_SLOT && <div className="card"><SectionTitle title="Editing the Shift layer">This is the shared fifth profile, used by a button assigned to Shift in P1-P4. Configure and write it here; writing does not activate it. Stick, trigger, gyro and binding changes apply only while the layer is active. Return to a base profile to assign a Shift button.</SectionTitle>
             <button className="btn ghost" disabled={busy} onClick={() => { const source = Number(window.prompt('Copy which saved controller profile into Shift? Enter 1, 2, 3 or 4.', '3')); if (![1,2,3,4].includes(source)) return; void (async () => { setBusy(true); try { const read = await api().readProfile(source, PROFILE_LENGTH); setBlob(copyToShift(b64ToBytes(read.bytes))); setDirty(true); setLoadId(n=>n+1); setMsg(`Copied saved P${source} into the working Shift layer. Write to apply.`) } catch(e) { setErr((e as Error).message) } finally { setBusy(false) } })() }}>Copy a saved base profile</button>
           </div>}
@@ -1525,13 +1526,16 @@ export function AppContent(): JSX.Element {
               </div>
             </div>
           )}
-          {err && <div className="note bad">{err}</div>}
-          {msg && <div className="note">{msg}</div>}
+          {err && <div className="note bad" role="alert">{err}</div>}
+          {msg && <div className="note" role="status">{msg}</div>}
           {virtualStatus?.active&&<div className="virtual-running" role="status"><span>Simulated controller running · keep Stick Abuse open</span><button className="btn sm danger" onClick={()=>void api().virtualStop().then(setVirtualStatus).catch(e=>setErr(e.message))}>Stop playback</button></div>}
-          {tab === 'simulated'&&<SimulatedController status={virtualStatus} update={setVirtualStatus} model={model?.id??null} openMacros={()=>{setPcMacros(true);setTab('macros')}}/>}
+          {tab === 'sticks' && connected && profile && <div className="workspace-tabs" role="group" aria-label="Tuning sections">
+            {(['sticks', 'triggers', 'device', 'gyro'] as const).filter(section => modelId === 'G7ProCE' || section === 'sticks' || section === 'device').map(section => <button key={section} className={`btn${tuningSection === section ? ' primary' : ' ghost'}`} aria-pressed={tuningSection === section} onClick={() => setTuningSection(section)}>{section[0].toUpperCase() + section.slice(1)}</button>)}
+          </div>}
+          {tab === 'simulated'&&<SimulatedController status={virtualStatus} update={setVirtualStatus} model={model?.id??null} productId={pid} openMacros={()=>{setPcMacros(true);setTab('macros')}}/>}
           {tab === 'macros'&&<div className="workspace-tabs" role="group" aria-label="Macro playback mode"><button className={`btn ${pcMacros?'ghost':''}`} aria-pressed={!pcMacros} onClick={()=>setPcMacros(false)}>Controller memory</button><button className={`btn ${pcMacros?'':'ghost'}`} aria-pressed={pcMacros} onClick={choosePcMacros}>Any button · simulated controller</button></div>}
-          {['lab','shapes','steam','marius'].includes(tab) && <div className="workspace-tabs" role="group" aria-label="Labs tools">
-            {([['lab','Performance bench'],['shapes','Stick Shapes bench'],['steam','Steam export'],['marius','Marius board']] as const).map(([id,label]) => <button key={id} className={`btn ${tab === id ? '' : 'ghost'}`} aria-pressed={tab === id} onClick={() => setTab(id)}>{label}</button>)}
+          {['lab','steam','marius'].includes(tab) && <div className="workspace-tabs" role="group" aria-label="Labs tools">
+            {([['lab','Performance bench'],['steam','Steam export'],['marius','Marius board']] as const).map(([id,label]) => <button key={id} className={`btn ${tab === id ? '' : 'ghost'}`} aria-pressed={tab === id} onClick={() => setTab(id)}>{label}</button>)}
           </div>}
           {tab === 'calibrate' && <div className="workspace-tabs" role="group" aria-label="Calibration tools">
             <button className={`btn ${calibrationView === 'guided' ? '' : 'ghost'}`} onClick={() => setCalibrationView('guided')}>Guided calibration</button>
@@ -1637,7 +1641,7 @@ export function AppContent(): JSX.Element {
           {connected && modelId === 'Apex5' && (tab === 'sticks' ? <div className="stack"><ApexSticks flyId={flyId} /><ApexDevice flyId={flyId} rates={rates} /></div> : <div className="note">Flydigi tuning is available in Tuning. Other tuning sections require a supported GameSir controller.</div>)}
           {connected && profile && pkt && dz && fd && (
             <>
-              {(tab === 'sticks' || tab === 'shapes') && <div className="row tuning-side" role="group" aria-label="Tuning side" style={{ gap: 8, marginBottom: 12 }}>
+              {(tab === 'sticks' && (tuningSection === 'sticks' || tuningSection === 'triggers')) && <div className="row tuning-side" role="group" aria-label="Tuning side" style={{ gap: 8, marginBottom: 12 }}>
                 {(['Left', 'Right'] as const).map((n, i) => (
                   <button key={n} aria-pressed={i === which} className={`btn${i === which ? ' primary' : ' ghost'}`} onClick={() => setWhich(i)}>
                     <KeyIcon value={i === 0 ? 7 : 8} /> {n}
@@ -1646,7 +1650,7 @@ export function AppContent(): JSX.Element {
                 <div style={{ flex: 1 }} />
                 <span className="pill">{resolutionLabel}</span>
               </div>}
-              {tab === 'sticks' && (
+              {tab === 'sticks' && tuningSection === 'sticks' && (
               <div className="two" style={{ alignItems: 'start' }}>
                 <div className="stack" style={{ gap: 16 }}>
                   <StickRangePreview range={dz} side={which} originalAvailable={modelId === 'G7ProCE'} enabled={stick.enabled(pkt)} />
@@ -1854,7 +1858,7 @@ export function AppContent(): JSX.Element {
                           { name: 'PureRaw Deadzone (Processing)', hint: 'Keeps processing enabled with a neutral response curve. Preserves deadzones, anti-deadzones, gate, axis balance, mapping and all unrelated settings.' },
                           { name: 'PureRaw', hint: 'Clears the processing-enable flag while preserving stored tuning. Firmware may still apply deadzones and anti-deadzones. Reconnecting can cap output at about 20%; Auto reapply uses the tested Square-to-PureRaw recovery sequence.' }
                         ] as const
-                      ).filter(s => !s.name.startsWith('PureRaw')).map((s) => {
+                      ).map((s) => {
                         const isRaw = stick.isRawLinear(pkt)
                         const isSquare = stick.enabled(pkt) && stick.squareGate(pkt) && !isRaw
                         const isRound = stick.enabled(pkt) && !stick.squareGate(pkt)
@@ -1879,7 +1883,7 @@ export function AppContent(): JSX.Element {
                               if(s.name === 'PureRaw Deadzone (Processing)')syncDesignFromCopy()
                             }}
                           >
-                            {s.name}
+                            {s.name}{s.name.startsWith('PureRaw') && ' (Experimentals)'}
                           </button><Help title={s.name}>{s.hint}</Help>{s.name==='PureRaw'&&<PureRawReconnect/>}</div>
                         )
                       })}
@@ -1923,52 +1927,8 @@ export function AppContent(): JSX.Element {
                 </div>
               </div>
               )}
-              {tab === 'shapes' && <div className="stack">                  <div className="card">
-                    <div className="section-title"><h3>Stick Shapes bench</h3><Help title="Shape">Round and square control diagonal reach. Linear full range also resets deadzones, output limits, curve and axis balance. Linear keeps processing enabled. PureRaw clears a firmware processing flag but does not reliably bypass every stage. PureRaw Deadzone (Processing) keeps processing enabled and neutralizes only the curve; selecting another shape enables processing again. Calibration and game sensitivity may still affect behavior.</Help></div>
-                    <div className="stack" style={{ gap: 8 }}>
-                      {(
-                        [
-                          { name: 'Round diagonals', hint: 'Uses a round diagonal boundary: the stick reaches a circular edge instead of extending into square corners. Your current deadzones and response curve are kept.' },
-                          { name: 'Square gate', hint: 'Allows full X and Y output together at the corners. Diagonal magnitude can exceed a circular gate; your current deadzones and response curve are kept.' },
-                          { name: 'Linear full range (1:1)', hint: 'Resets deadzones, output limits, curve and axis balance for linear full-range response. Stick processing stays enabled. Calibration and game settings still apply.' },
-                          { name: 'PureRaw Deadzone (Processing)', hint: 'Keeps processing enabled with a neutral response curve. Preserves deadzones, anti-deadzones, gate, axis balance, mapping and all unrelated settings.' },
-                          { name: 'PureRaw', hint: 'Clears the processing-enable flag while preserving stored tuning. Firmware may still apply deadzones and anti-deadzones. Reconnecting can cap output at about 20%; Auto reapply uses the tested Square-to-PureRaw recovery sequence.' }
-                        ] as const
-                      ).filter(s => s.name.startsWith('PureRaw')).map((s) => {
-                        const isRaw = stick.isRawLinear(pkt)
-                        const isSquare = stick.enabled(pkt) && stick.squareGate(pkt) && !isRaw
-                        const isRound = stick.enabled(pkt) && !stick.squareGate(pkt)
-                        const active = (s.name === 'Round diagonals' && isRound) || (s.name === 'Square gate' && isSquare) || (s.name === 'Linear full range (1:1)' && isRaw) || (s.name === 'PureRaw Deadzone (Processing)' && stick.enabled(pkt) && stick.isIdentityCurve(pkt) && !isRaw) || (s.name === 'PureRaw' && !stick.enabled(pkt))
-                        return (
-                          <div key={s.name} className="shape-choice"><button
-                            className={`btn sm${active ? ' primary' : ' ghost'}`}
-                            title={s.hint}
-                            onClick={() => {
-                              edit(() => {
-                                if (s.name === 'Linear full range (1:1)') {
-                                  stick.applyRawLinear(pkt)
-                                } else if (s.name === 'PureRaw Deadzone (Processing)') {
-                                  applyPureRawProcessing(pkt)
-                                } else if (s.name === 'PureRaw') {
-                                  stick.setEnabled(pkt, false)
-                                } else {
-                                  stick.setEnabled(pkt, true)
-                                  stick.setSquareGate(pkt, s.name === 'Square gate')
-                                }
-                              })
-                              if(s.name === 'PureRaw Deadzone (Processing)')syncDesignFromCopy()
-                            }}
-                          >
-                            {s.name}
-                          </button><Help title={s.name}>{s.hint}</Help>{s.name==='PureRaw'&&<PureRawReconnect/>}</div>
-                        )
-                      })}
-                    </div>
-                  </div>
-
-</div>}
-              {tab === 'sticks' && modelId === 'G7ProCE' && <section className="workspace-section"><div className="workspace-heading"><h3>{which === 0 ? 'Left' : 'Right'} trigger</h3><KeyIcon value={which ? 20 : 19} /></div><TriggerTuning key={`triggers:${slot}:${loadId}`} side={which} profile={profile} edit={edit} busy={busy} /></section>}
-              {tab === 'sticks' && (
+              {tab === 'sticks' && tuningSection === 'triggers' && modelId === 'G7ProCE' && <section className="workspace-section"><div className="workspace-heading"><h3>{which === 0 ? 'Left' : 'Right'} trigger</h3><KeyIcon value={which ? 20 : 19} /></div><TriggerTuning key={`triggers:${slot}:${loadId}`} side={which} profile={profile} edit={edit} busy={busy} /></section>}
+              {tab === 'sticks' && tuningSection === 'device' && (
               <>
                 <div className="workspace-heading"><h3>Device</h3><span>Controller-wide settings</span></div>
                 <ControllerPreview originalAvailable={modelId === 'G7ProCE'} />
@@ -2073,9 +2033,9 @@ export function AppContent(): JSX.Element {
               <div className="msg"><h3>Connect a G7 Pro 8K</h3><p>Center-offset commands are currently verified against the G7 Pro 8K software path only.</p></div>
           )}
           {tab === 'firmware' && <FirmwarePanel hasUnsavedEdits={dirty} connectedModel={connected ? modelId : null} connectedProductId={pid} />}
-          {tab === 'sticks' && connected && profile && modelId === 'G7ProCE' && <details className="card gyro-disclosure" open={gyroOpen} onToggle={event => setGyroOpen(event.currentTarget.open)}><summary>Gyro settings <span>Activation, motion response and live preview</span></summary>{gyroOpen && <GyroTuning key={`gyro:${slot}:${loadId}`} profile={profile} edit={edit} busy={busy} />}</details>}
+          {tab === 'sticks' && tuningSection === 'gyro' && connected && profile && modelId === 'G7ProCE' && <GyroTuning key={`gyro:${slot}:${loadId}`} profile={profile} edit={edit} busy={busy} />}
           {tab === 'bindings' && (connected && profile && ['G7ProCE', 'T3CE'].includes(modelId) ? <Bindings key={`${slot}:${loadId}`} profile={profile} modelId={modelId} edit={edit} busy={busy} shiftLayer={slot === SHIFT_SLOT} /> : <div className="note">Connect an identified G7 Pro 8K or Tarantula 8K and load a profile to edit bindings.</div>)}
-          {tab === 'macros' && (connected && profile && ['G7ProCE', 'T3CE'].includes(modelId) ? <Macros key={`macros:${slot}:${loadId}:${pcMacros}`} profile={profile} edit={edit} busy={busy||virtualSaving} virtual={pcMacros&&virtualStatus?.active?{config:virtualStatus.config,save:savePcMacros}:undefined} /> : <div className="note">Connect an identified G7 Pro 8K or Tarantula 8K and load a profile to edit macros.</div>)}
+          {tab === 'macros' && (connected && profile && ['G7ProCE', 'T3CE'].includes(modelId) ? <Macros key={`macros:${slot}:${loadId}:${pcMacros}`} profile={profile} edit={edit} busy={busy||virtualSaving} virtual={pcMacros&&virtualStatus?.config.model===modelId?{config:virtualStatus.config,save:savePcMacros}:undefined} /> : <div className="note">Connect an identified G7 Pro 8K or Tarantula 8K and load a profile to edit macros.</div>)}
           {tab === 'rc' && (
             connected && !locked && fd && blob ? (
               <RcFilters key={modelId + ':' + slot + ':' + loadId} fd={fd} edit={edit} busy={busy} dirty={dirty} connected={connected} slot={slot} firmware={info?.firmware ?? ''} bytes={blob} />

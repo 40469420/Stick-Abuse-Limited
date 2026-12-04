@@ -1,8 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { api } from './api'
 
 const ACCEPTANCE_KEY = 'sticklabs.unlimited.terms.v1'
-const WAIT_MS = 60_000
 function accepted(): boolean {
   try { return localStorage.getItem(ACCEPTANCE_KEY) === 'accepted' } catch { return false }
 }
@@ -11,20 +9,14 @@ function accepted(): boolean {
 export function TermsGate({ children }: { children: ReactNode }): JSX.Element {
   const [allowed, setAllowed] = useState(accepted)
   const [checked, setChecked] = useState(false)
-  const [remaining, setRemaining] = useState(60)
   const [error, setError] = useState('')
-  const started = useRef(performance.now())
   const heading = useRef<HTMLHeadingElement>(null)
   useEffect(() => {
     if (allowed) return
     heading.current?.focus()
-    const tick = (): void => setRemaining(Math.max(0, Math.ceil((WAIT_MS - (performance.now() - started.current)) / 1000)))
-    tick()
-    const timer = window.setInterval(tick, 250)
-    return () => window.clearInterval(timer)
   }, [allowed])
   function accept(): void {
-    if (!checked || performance.now() - started.current < WAIT_MS) return
+    if (!checked) return
     try { localStorage.setItem(ACCEPTANCE_KEY, 'accepted'); setAllowed(true) }
     catch { setError('Acceptance could not be saved. Check that local app storage is available, then try again.') }
   }
@@ -48,11 +40,10 @@ export function TermsGate({ children }: { children: ReactNode }): JSX.Element {
           <p>By accepting and then using or modifying anything in Stick Abuse, you confirm that you have read and understand these risks, choose to proceed voluntarily and accept responsibility for your choices. Existing RC and firmware acknowledgments still apply. If you do not accept, do not use Stick Abuse.</p>
         </div>
         <footer><label className="terms-check"><input type="checkbox" checked={checked} onChange={e => setChecked(e.target.checked)} /> I have read and understand the risks and agree to these terms before using or modifying anything.</label>
-          <div className="row wrap"><button className="btn primary" disabled={!checked || remaining > 0} onClick={accept}>{remaining > 0 ? `Read and review · ${remaining}s` : 'I understand and accept'}</button><span className="hint">Remembered on this Windows user profile. Clearing app data shows this again.</span></div>
+          <div className="row wrap"><button className="btn primary" disabled={!checked} onClick={accept}>I understand and accept</button><span className="hint">Remembered on this Windows user profile. Clearing app data shows this again.</span></div>
           {error && <p className="note bad" role="alert">{error}</p>}
         </footer>
       </div>
-      <aside className="terms-official"><h2>Prefer the official version?</h2><p>If this is to much for you get the official version here</p><button className="btn ghost" onClick={() => { void api().openExternal('https://github.com/Realkiyoshii/stick-labs').catch(() => setError('Could not open the official version. Visit https://github.com/Realkiyoshii/stick-labs in your browser.')) }}>Official Stick Labs ↗</button><span>github.com/Realkiyoshii/stick-labs</span></aside>
     </section>
   </div>
 }

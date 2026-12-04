@@ -1,43 +1,117 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { api } from './api'
-import { Help, SectionTitle } from './Help'
-import type { VirtualConfig, VirtualStatus } from '@shared/virtual-controller'
+import { Help } from './Help'
+import { selectVirtualSource, type VirtualConfig, type VirtualSource, type VirtualStatus } from '@shared/virtual-controller'
+import type { HidHideStatus } from '../main/hidhide'
 
-export function VirtualFeatureWarning({ yes, no }: { yes: () => void; no: () => void }): JSX.Element {
-  return <div className="quit-warning-backdrop"><section className="card virtual-prompt" role="alertdialog" aria-modal="true" aria-labelledby="virtual-warning-title" onKeyDown={e=>{
-    if(e.key==='Escape')no()
-    if(e.key==='Tab'){const buttons=Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('button'));e.preventDefault();buttons[(buttons.indexOf(document.activeElement as HTMLButtonElement)+(e.shiftKey?buttons.length-1:1))%buttons.length]?.focus()}
-  }}><h2 id="virtual-warning-title">Virtual Driver required</h2><p>Do you wanna use this feature?</p><p className="hint">Yes opens optional setup. Nothing installs or enables automatically. No leaves your current settings unchanged.</p><div className="row" style={{gap:10}}><button autoFocus className="btn" onClick={yes}>Yes</button><button className="btn ghost" onClick={no}>No</button></div></section></div>
-}
-export function SimulatedController({ status, update, model, openMacros }: { status:VirtualStatus|null; update:(s:VirtualStatus)=>void; model:string|null; openMacros:()=>void }):JSX.Element {
-  const [acknowledged,setAcknowledged]=useState(false)
-  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[ack,setAck]=useState(false)
-  const [hiding,setHiding]=useState<import('../main/hidhide').HidHideStatus|null>(null),[detecting,setDetecting]=useState(false),[sourceMessage,setSourceMessage]=useState('')
-  async function hidingStatus():Promise<void>{try{setHiding(await api().virtualHidHideStatus())}catch(e){setError((e as Error).message)}}
-  const [slots,setSlots]=useState<Array<{slot:number;lx:number;ly:number;rx:number;ry:number}>>([])
-  async function action(fn:()=>Promise<VirtualStatus>):Promise<void>{setBusy(true);setError('');try{update(await fn())}catch(e){setError((e as Error).message)}finally{setBusy(false)}}
-  useEffect(()=>{let alive=true;void api().virtualCheck().then(s=>{if(alive)update(s)}).catch(e=>{if(alive)setError((e as Error).message)});return()=>{alive=false}},[])
-  async function sources(detect=false):Promise<void>{setDetecting(true);setError('');setSourceMessage(detect?'Move only your GameSir sticks in wide circles for five seconds…':'Reading connected sources…');try{const rows=await api().virtualSources(detect);setSlots(rows);if(detect){const moving=rows.filter(r=>r.span>=12000);if(moving.length!==1){setSourceMessage(moving.length?'Multiple controllers moved. Try again moving only the GameSir.':'No clear stick movement detected. Try again with wide stick circles.');return}if(config){update(await api().virtualSave({...config,slot:moving[0].slot}));setAck(false)}setSourceMessage(`Movement matched slot ${moving[0].slot}. Source selected.`)}else setSourceMessage(rows.length?`${rows.length} connected source(s). Use Detect by movement to match your controller.`:'No visible XInput source. Check connection and HidHide application permissions.')}catch(e){setError((e as Error).message);setSourceMessage('')}finally{setDetecting(false)}}
-  useEffect(()=>{void hidingStatus();if(!status?.active)void sources();return()=>{}},[])
+type Props = { status: VirtualStatus | null; update: (status: VirtualStatus) => void; model: string | null; productId?: number | null; openMacros: () => void }
 
-  const config=status?.config, locked=busy||detecting||!!status?.installing
-  const save=(patch:Partial<VirtualConfig>):void=>{if(config)void action(()=>api().virtualSave({...config,...patch}))}
+export function SimulatedController({ status, update, model, productId = null, openMacros }: Props): JSX.Element {
+  const [busy, setBusy] = useState(false)
+  const [starting, setStarting] = useState(false)
+  const [error, setError] = useState('')
+  const [hiding, setHiding] = useState<HidHideStatus | null>(null)
+  const [sources, setSources] = useState<VirtualSource[]>([])
+  const [confirmedSlot, setConfirmedSlot] = useState<number | null>(null)
+  const [sourceMessage, setSourceMessage] = useState('')
+  const mounted = useRef(true)
+  const generation = useRef(0)
+  const latest = useRef({ status, model, productId })
+  latest.current = { status, model, productId }
+  const active = !!status?.active
+  const supported = model === 'G7ProCE' || model === 'T3CE'
+  const config = status?.config
+  const modelReady = supported && config?.model === model
+  const locked = busy || starting || !!status?.installing
+  const protectionReady = !!hiding?.installed && hiding.active !== null && hiding.inverse === false
+  const sourceReady = !!config && confirmedSlot === config.slot && sources.some(source => source.slot === config.slot && source.vendor === 0x3537 && source.product === productId)
+  const ready = modelReady && !!status?.available && protectionReady && sourceReady
+  const enabledMacros = config?.bindings.filter(binding => binding.macro.enabled && binding.macro.steps.length).length ?? 0
+
+  async function action(work: () => Promise<VirtualStatus>): Promise<void> {
+    setBusy(true); setError('')
+    try { const next = await work(); if (mounted.current) update(next) }
+    catch (e) { if (mounted.current) setError((e as Error).message) }
+    finally { if (mounted.current) setBusy(false) }
+  }
+
+  async function refresh(detect = false): Promise<void> {
+    const token = ++generation.current
+    const identity = latest.current
+    setBusy(true); setError('')
+    setSourceMessage(detect ? 'Move only your connected GameSir sticks in wide circles for five seconds…' : 'Checking your setup…')
+    const current = (): boolean => mounted.current && token === generation.current && identity.model === latest.current.model && identity.productId === latest.current.productId
+    try {
+      const [checked, protection] = await Promise.all([api().virtualCheck(), api().virtualHidHideStatus()])
+      if (!current()) return
+      update(checked); setHiding(protection)
+      if (checked.active) { setSourceMessage('Physical source is locked while playback runs.'); return }
+      const rows = await api().virtualSources(detect)
+      if (!current()) return
+      setSources(rows)
+      setConfirmedSlot(null)
+      const selected = selectVirtualSource(rows, identity.productId, detect)
+      const saved = latest.current.status?.config
+      if (selected && saved?.model === identity.model) {
+        if (saved.slot !== selected.slot) {
+          const next = await api().virtualSave({ ...saved, slot: selected.slot })
+          if (!current()) return
+          update(next)
+        }
+        setSourceMessage(`Matched your controller to source ${selected.slot + 1}.`)
+        setConfirmedSlot(selected.slot)
+      } else {
+        const matches = rows.filter(row => row.vendor === 0x3537 && row.product === identity.productId)
+        setSourceMessage(!supported ? 'Connect a G7 Pro 8K or Tarantula 8K in the sidebar.' : matches.length > 1 ? 'More than one matching controller is connected. Detect by movement or select its source below.' : detect ? 'No unique movement match. Try again, moving only your GameSir.' : 'No matching physical source is visible. Check the connection, then refresh setup.')
+      }
+    } catch (e) { if (current()) { setError((e as Error).message); setSourceMessage('Setup could not be completed. Refresh to retry.') } }
+    finally { if (mounted.current && token === generation.current) setBusy(false) }
+  }
+
+  useEffect(() => {
+    mounted.current = true
+    setConfirmedSlot(null)
+    void refresh()
+    return () => { mounted.current = false; generation.current++ }
+  }, [model, productId])
+
+  function save(patch: Partial<VirtualConfig>): void {
+    if (config) void action(() => api().virtualSave({ ...config, ...patch }))
+  }
+
+  async function start(): Promise<void> {
+    if (!ready || locked) return
+    setStarting(true); setError('')
+    try { const next = await api().virtualStart(true); if (mounted.current) update(next) }
+    catch (e) { if (mounted.current) setError((e as Error).message) }
+    finally { if (mounted.current) setStarting(false) }
+  }
+
+  const blockers = !supported ? 'Connect a supported controller to get started.' : !modelReady ? 'Loading this controller’s saved PC macros…' : !status?.available ? 'Install or check the virtual controller driver.' : !protectionReady ? 'Install HidHide, then refresh setup. Existing inverse-mode or unavailable HidHide setups need to be resolved first.' : !sourceReady ? 'Match the physical source below before starting.' : 'Ready. Starting automatically protects against double input.'
+
   return <div className="stack simulated-page">
-    <section className="rc-disclaimer" aria-labelledby="simulated-disclaimer-title">
-      <h2 id="simulated-disclaimer-title">DISCLAIMER</h2>
-      <p><strong>WIP, FUNCTIONAL BUT MAY BE BUGGY</strong></p>
-      <button className="btn rc-acknowledge" disabled={acknowledged} onClick={()=>setAcknowledged(true)}>{acknowledged?'Acknowledged':'I understand Machi'}</button>
-      {!acknowledged&&status?.active&&<button className="btn danger" onClick={()=>void action(()=>api().virtualStop())}>Stop simulated controller</button>}
+    <section className={`card virtual-overview${active ? ' is-running' : ''}`}>
+      <div className="virtual-overview-heading"><div><span className={`pill${active ? ' good' : ''}`}>{active ? 'Running' : starting ? 'Starting…' : ready ? 'Ready to start' : 'Setup needed'}</span><h3>Your controller, with PC macros</h3><p className="hint">Use standard buttons and extra buttons as macro triggers. Keep Stick Abuse open while playing.</p></div>
+        <div className="row wrap">{active || starting ? <button className="btn danger" onClick={() => void action(() => api().virtualStop())}>Stop simulated controller</button> : <button className="btn primary" disabled={locked || !ready} onClick={() => void start()}>Start simulated controller</button>}<button className="btn ghost" disabled={!modelReady || locked} onClick={openMacros}>Edit PC macros</button></div>
+      </div>
+      <p className="virtual-summary" role="status">{active ? status?.message : blockers}</p>
+      <div className="virtual-metrics"><div><span>Controller</span><strong>{model === 'G7ProCE' ? 'G7 Pro 8K' : model === 'T3CE' ? 'Tarantula 8K' : 'Not connected'}</strong></div><div><span>PC macros enabled</span><strong>{enabledMacros}</strong></div><div><span>Output</span><strong>Xbox 360 · rumble forwarding</strong></div>{active && <div><span>Changed reports / second</span><strong>{status?.reports ?? 0}</strong></div>}</div>
+      {starting && <p className="hint">Matching the physical device, applying double-input protection, then creating the virtual controller…</p>}
+      {error && <p className="note bad" role="alert">{error}</p>}
     </section>
-    <fieldset disabled={!acknowledged} className={`rc-controls stack${acknowledged?'':' rc-controls-locked'}`} aria-label="Simulated controller controls">
-    <div className="card"><SectionTitle title="Optional PC-side controller">Hardware profiles run on the controller. PC macros need the app to detect your button presses and submit a virtual controller to Windows. The driver alone cannot do this. This mode adds software processing; its latency must be measured on your PC. It is desktop-only.</SectionTitle><p>Required for <strong>macros on standard controller buttons</strong>. Regular tuning and hardware-stored macros work without it.</p><div className="virtual-status"><span className={`pill ${status?.active?'good':''}`}>{status?.active?'Running':status?.available?'Driver available · playback off':'Playback off'}</span><span>{status?.message??'Checking optional components…'}</span></div></div>
-    <div className="settings-grid">
-      <section className="card"><h3>1. Driver</h3><p className="hint">ViGEmBus 1.22.0 · optional Windows installation</p><div className="row wrap" style={{gap:8}}><button className="btn" disabled={locked||!!status?.active} onClick={()=>void action(()=>api().virtualInstall())}>{status?.installing?'Installing…':status?.available?'Repair driver':'Install driver'}</button><button className="btn ghost" disabled={locked} onClick={()=>void action(()=>api().virtualCheck())}>Check driver</button><Help title="Driver installation">Downloads only the pinned official Nefarius GitHub release. Its SHA-256 and Windows signature must match before it runs. Windows requests administrator approval; a restart may be needed. No controller firmware is changed. ViGEmBus is retired upstream. The client license is included with the app.</Help></div><button className="btn sm ghost" onClick={()=>void api().openExternal('https://github.com/nefarius/ViGEmBus/releases/tag/v1.22.0')}>Official driver release ↗</button></section>
-      <section className="card"><h3>2. Physical source</h3><p className="hint">Connected: {model==='G7ProCE'?'G7 Pro 8K':model==='T3CE'?'Tarantula 8K':'connect a supported controller first'}</p><div className="row wrap" style={{gap:8}}><button className="btn ghost" disabled={locked||!!status?.active} onClick={()=>void sources()}>Refresh sources</button><button className="btn" disabled={locked||!!status?.active} onClick={()=>void sources(true)}>{detecting?'Reading movement…':'Detect by movement'}</button><Help title="Choose the physical controller">Choose the slot matching your GameSir. Refresh after moving its sticks and compare the values. Another controller or keyboard knob can occupy a slot. Selecting the wrong slot feeds the wrong device to the virtual controller. Sources are selected before a virtual controller is created.</Help></div><p className="hint" role="status">{sourceMessage}</p><label className="stack">XInput source<select className="input" disabled={!config||locked||!!status?.active} value={config?.slot??0} onChange={e=>{setAck(false);save({slot:Number(e.target.value)})}}>{[0,1,2,3].map(slot=><option key={slot} value={slot}>Slot {slot}{slots.find(s=>s.slot===slot)?` · connected · X ${slots.find(s=>s.slot===slot)!.lx}, Y ${slots.find(s=>s.slot===slot)!.ly}`:' · check connection'}</option>)}</select></label><label className="stack">Maximum polling rate<select className="input" disabled={!config||locked||!!status?.active} value={config?.hz??1000} onChange={e=>save({hz:Number(e.target.value)})}>{[250,1000,4000,8000].map(hz=><option key={hz} value={hz}>{hz.toLocaleString()} Hz</option>)}</select></label><Help title="Polling and precision">The native worker reads XInput and preserves signed 16-bit stick values. It submits changed states only. Higher rates use more CPU and do not prove the controller supplies new data at that rate. Macro trigger detection uses the GameSir vendor report stream, which may run more slowly. PC macro timings are best-effort Windows/app scheduling, not a frame-accurate guarantee. Driver-submit timing is not total end-to-end latency. Force feedback is not forwarded in this first implementation.</Help></section>
-    </div>
-    <section className="card"><SectionTitle title="3. Automatic double-input protection">Enabling simulated mode automatically hides the connected physical controller with HidHide and allows Stick Abuse and its playback helper to read it. The app verifies hiding before creating the virtual controller. Stopping playback restores the hiding changes it made. Other devices and existing hiding entries are preserved. HidHide must already be installed; Windows may need one restart after installation.</SectionTitle><div className="row wrap" style={{gap:8}}><button className="btn ghost" disabled={locked||!!status?.active} onClick={()=>void hidingStatus()}>Check protection</button><button className="btn ghost" disabled={locked||!!status?.active} onClick={()=>void action(()=>api().virtualStop())}>Restore physical controller</button>{!hiding?.installed&&<button className="btn ghost" onClick={()=>void api().openExternal('https://github.com/nefarius/HidHide/releases/latest')}>Get HidHide ↗</button>}</div>{hiding&&<p className="hint" role="status">{hiding.installed?'HidHide detected · configured automatically when you enable playback.':hiding.message}</p>}<label className="virtual-confirm"><input type="checkbox" checked={ack} disabled={locked||!!status?.active} onChange={e=>setAck(e.target.checked)}/> Use the selected physical source with automatic double-input protection.</label></section>
-    <section className="card"><SectionTitle title="4. Playback">Keep Stick Abuse running, including in the tray. Quitting disconnects the virtual controller after a warning. Disconnects, stale input, worker failure and app failure stop playback. PC macros are saved locally per controller model, independently of hardware profile backups. Existing hardware bindings pass through unchanged. PC macro triggers suppress their mapped controller outputs. Conflicts identify the affected buttons; hardware macros, Shift and turbo/toggle on macro triggers need to be disabled. Stick tuning stays enabled. Do not use automated gameplay where game rules prohibit it.</SectionTitle><div className="row wrap" style={{gap:10}}>{status?.active?<button className="btn danger" onClick={()=>void action(()=>api().virtualStop())}>Stop simulated controller</button>:<button className="btn" disabled={locked||!status?.available||!ack||!['G7ProCE','T3CE'].includes(model??'')} onClick={()=>void action(()=>api().virtualStart(ack))}>Enable simulated controller</button>}<button className="btn ghost" disabled={!status?.active} onClick={openMacros}>Edit PC macros</button></div>{status?.active&&<p className="hint">{status.reports} changed reports/s · maximum native submit call {status.submitUs.toFixed(1)} µs in the last second</p>}</section>
-    {error&&<p className="note bad" role="alert">{error}</p>}
-    </fieldset>
+
+    <section className="card"><div className="row spread wrap"><h3>Setup</h3><button className="btn ghost sm" disabled={locked || active} onClick={() => void refresh()}>{busy ? 'Checking…' : 'Refresh setup'}</button></div>
+      <div className="virtual-setup-row"><div><strong>Virtual controller driver</strong><p className="hint">{status?.available ? 'ViGEmBus is ready.' : status?.message ?? 'Checking ViGEmBus…'}</p></div><span className={`pill${status?.available ? ' good' : ''}`}>{status?.available ? 'Ready' : 'Required'}</span>{!status?.available && <button className="btn" disabled={locked || active} onClick={() => void action(() => api().virtualInstall())}>{status?.installing ? 'Installing…' : 'Install ViGEmBus'}</button>}<Help title="Driver installation">Uses the pinned official ViGEmBus 1.22.0 installer after checksum and Windows signature checks. Windows may request administrator approval and a restart. No controller firmware changes. ViGEmBus is retired upstream.</Help></div>
+      <div className="virtual-setup-row"><div><strong>Double-input protection</strong><p className="hint">{active ? 'Physical controller hidden for games; restored when you stop.' : protectionReady ? 'HidHide is ready. Configured automatically when you start.' : hiding?.message ?? 'Checking HidHide…'}</p></div><span className={`pill${protectionReady ? ' good' : ''}`}>{protectionReady ? 'Ready' : 'Required'}</span>{!hiding?.installed && <button className="btn ghost" onClick={() => void api().openExternal('https://github.com/nefarius/HidHide/releases/latest')}>Get HidHide</button>}<Help title="Automatic protection">Starting hides only the matching physical controller from other apps and keeps it readable by Stick Abuse. The app verifies protection before creating virtual output. Stopping, failed startup and app exit restore the changes this session made. Existing unrelated device rules are preserved.</Help></div>
+      <div className="virtual-setup-row"><div><strong>Physical source</strong><p className="hint" role="status">{active ? `Using source ${(config?.slot ?? 0) + 1}. Stop playback to change it.` : sourceMessage}</p></div><span className={`pill${sourceReady || active ? ' good' : ''}`}>{sourceReady || active ? 'Matched' : 'Required'}</span><button className="btn ghost" disabled={locked || active || !modelReady} onClick={() => void refresh(true)}>Detect by movement</button></div>
+      {!active && modelReady && <label className="virtual-source-select">Physical controller<select className="input" aria-label="Physical controller source" value={config?.slot ?? 0} disabled={locked} onChange={event => { const slot = Number(event.target.value); setConfirmedSlot(null); if (config) void action(async () => { const next = await api().virtualSave({ ...config, slot }); setConfirmedSlot(slot); return next }) }}>{[0, 1, 2, 3].map(slot => { const row = sources.find(source => source.slot === slot); const matches = row?.vendor === 0x3537 && row?.product === productId; return <option key={slot} value={slot} disabled={!matches}>Source {slot + 1}{matches ? ' · matching GameSir' : row ? ' · another device' : ' · unavailable'}</option> })}</select></label>}
+    </section>
+
+    <details className="card virtual-advanced"><summary>Advanced settings &amp; troubleshooting</summary><div className="stack">
+      <label className="stack">Maximum polling rate<select className="input" value={config?.hz ?? 1000} disabled={!modelReady || locked || active} onChange={event => save({ hz: Number(event.target.value) })}>{[250, 1000, 4000, 8000].map(hz => <option key={hz} value={hz}>{hz.toLocaleString()} Hz{hz === 1000 ? ' · default' : ''}</option>)}</select></label>
+      <p className="hint">Higher rates use more CPU and do not prove fresh controller reports or lower latency. Macro timing follows Windows scheduling. {active ? `Maximum native submit call: ${status?.submitUs.toFixed(1)} µs.` : ''}</p>
+      <p className="hint">PC macros save locally per controller model and can be edited before starting. Hardware bindings pass through. Conflicting hardware macros, Shift, and turbo/toggle assignments are identified before playback starts. Stopping releases inputs and restores physical visibility. Reconnect requires starting playback again.</p>
+      <div className="row wrap"><button className="btn ghost" disabled={locked || active} onClick={() => void action(() => api().virtualInstall())}>Repair ViGEmBus</button><button className="btn ghost" disabled={locked || active} onClick={() => void action(() => api().virtualStop())}>Restore physical controller</button></div>
+    </div></details>
   </div>
 }

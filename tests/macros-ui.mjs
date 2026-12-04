@@ -36,13 +36,18 @@ const hardwareBefore=serializeProfile(profile).slice(),editsBefore=edits
 const renderPc=()=>{index=0;return Macros({profile,busy:false,edit:fn=>{edits++;fn()},virtual:{config:pcConfig,save:async next=>{pcConfig=next}}})}
 tree=renderPc();const pcSelector=nodes(tree).find(n=>n.props?.label==='Macro button');const aOption=pcSelector.props.options.find(o=>o.label==='A / Cross');pcSelector.props.onChange(aOption.value);tree=renderPc();button(tree,'Add step').props.onClick();await Promise.resolve()
 assert.equal(pcConfig.bindings[0].source,9,'A trigger uses physical A code, not the adjacent dropdown index');assert.equal(pcConfig.bindings[0].macro.steps.length,1);assert.equal(edits,editsBefore);assert.deepEqual(serializeProfile(profile),hardwareBefore,'PC save never mutates controller bytes')
-slots=[];index=0;const setupProps={status:null,update:()=>{},model:'G7ProCE',openMacros:()=>{}}
+slots=[];index=0;let opened=0
+const setupProps={status:null,update:()=>{},model:'G7ProCE',productId:0x10c5,openMacros:()=>{opened++}}
 let setup=SimulatedController(setupProps)
-assert(nodes(setup).some(n=>n.type==='strong'&&n.props.children==='WIP, FUNCTIONAL BUT MAY BE BUGGY'),'exact experimental warning is shown')
-assert(nodes(setup).some(n=>n.type==='fieldset'&&n.props['aria-label']==='Simulated controller controls'&&n.props.disabled),'driver/playback controls start locked')
-button(setup,'I understand Machi').props.onClick();index=0;setup=SimulatedController(setupProps)
-assert(nodes(setup).some(n=>n.type==='fieldset'&&!n.props.disabled),'acknowledgment unlocks optional setup')
-slots=[];index=0;setup=SimulatedController({...setupProps,status:{active:true,available:true,config:{slot:0,hz:1000},message:'Running',reports:0,submitUs:0}})
-assert(button(setup.props.children[0],'Stop simulated controller'),'emergency stop remains available before acknowledging a running session')
+assert(!nodes(setup).some(n=>n.props?.className==='rc-disclaimer'),'no entry warning or acknowledgment gate')
+assert(!nodes(setup).some(n=>n.type==='input'&&n.props.type==='checkbox'),'starting uses an explicit button, not a second checkbox')
+assert(button(setup,'Start simulated controller').props.disabled,'start waits for setup readiness')
+slots=[];index=0
+const stoppedStatus={active:false,available:true,installing:false,config:{version:1,model:'G7ProCE',slot:0,hz:1000,bindings:[]},message:'Ready',reports:0,submitUs:0}
+setup=SimulatedController({...setupProps,status:stoppedStatus})
+assert.equal(button(setup,'Edit PC macros').props.disabled,false,'macros can be prepared without starting playback')
+button(setup,'Edit PC macros').props.onClick();assert.equal(opened,1)
+slots=[];index=0;setup=SimulatedController({...setupProps,status:{...stoppedStatus,active:true}})
+assert.equal(button(setup,'Stop simulated controller').props.disabled,undefined,'stop is always available while running')
 console.log('Macro layouts: switching preserves bytes, editing shares data, duplication, busy lock and saved preference passed.')
 }finally{globalThis.localStorage=oldStorage;delete globalThis.__macro}

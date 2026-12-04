@@ -3,16 +3,16 @@ import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { virtualSuppression, expandedKeys, emptyVirtualConfig, validateVirtualConfig, virtualKey, VirtualMacroEngine, type VirtualConfig, type VirtualStatus } from '../shared/virtual-controller'
+import { virtualSuppression, expandedKeys, emptyVirtualConfig, validateVirtualConfig, virtualKey, VirtualMacroEngine, type VirtualConfig, type VirtualSource, type VirtualStatus } from '../shared/virtual-controller'
 import type { LiveInput } from './controller'
 
 export const DRIVER_URL = 'https://github.com/nefarius/ViGEmBus/releases/download/v1.22.0/ViGEmBus_1.22.0_x64_x86_arm64.exe'
 export const DRIVER_SHA256 = '89220a7865076b342892f98865f3499fb7c4cfd673159e89d352c360fd014c6a'
 const CLIENT_SHA256 = '00303f99e1968d523fbd08a7c691d60d145b7335059ec593947841d124c10875'
 export class VirtualControllerService {
-  async sources(detect=false):Promise<Array<{slot:number;lx:number;ly:number;rx:number;ry:number;span:number}>> {
+  async sources(detect=false):Promise<VirtualSource[]> {
     if(this.child||this.starting||this.stopping)throw Error('Stop simulated playback before identifying the physical source.')
-    return new Promise((resolve,reject)=>{const child=spawn(this.host(),[detect?'--detect-source':'--sources'],{windowsHide:true,cwd:this.root});let output='';const timer=setTimeout(()=>{child.kill();reject(Error('Source detection timed out.'))},10000);child.stdout.on('data',b=>{output+=b;if(output.length>16000){child.kill();reject(Error('Invalid source response.'))}});child.on('error',e=>{clearTimeout(timer);reject(e)});child.on('close',code=>{clearTimeout(timer);try{const rows=JSON.parse(output);if(code!==0||!Array.isArray(rows)||!rows.every(r=>Number.isInteger(r.slot)&&r.slot>=0&&r.slot<4&&['lx','ly','rx','ry','span'].every(k=>Number.isFinite(r[k]))))throw Error('Cannot read XInput sources.');resolve(rows)}catch(e){reject(e)}})})
+    return new Promise((resolve,reject)=>{const child=spawn(this.host(),[detect?'--detect-source':'--sources'],{windowsHide:true,cwd:this.root});let output='';const timer=setTimeout(()=>{child.kill();reject(Error('Source detection timed out.'))},10000);child.stdout.on('data',b=>{output+=b;if(output.length>16000){child.kill();reject(Error('Invalid source response.'))}});child.on('error',e=>{clearTimeout(timer);reject(e)});child.on('close',code=>{clearTimeout(timer);try{const rows=JSON.parse(output);if(code!==0||!Array.isArray(rows)||!rows.every(r=>Number.isInteger(r.slot)&&r.slot>=0&&r.slot<4&&['lx','ly','rx','ry','span'].every(k=>Number.isFinite(r[k]))&&['vendor','product'].every(k=>r[k]===undefined||Number.isInteger(r[k])&&r[k]>=0&&r[k]<=65535)))throw Error('Cannot read XInput sources.');resolve(rows)}catch(e){reject(e)}})})
   }
   private hardwareProfile:Profile|null=null
   private suppression:Record<number,number[]>={}
@@ -28,6 +28,7 @@ export class VirtualControllerService {
   private lastInput = 0
   private lastFrame = ''
   private lastSend = 0
+  private physicalProduct: number | undefined
   private state: Omit<VirtualStatus,'config'> = { available:false, active:false, installing:false, source:null, message:'Optional mode is off. Check or install the driver to begin.', reports:0, submitUs:0 }
   constructor(private root: string, private folder: () => string, private notify: (s:VirtualStatus) => void, private onStopped:()=>Promise<void>=async()=>{}) {}
   get status(): VirtualStatus { return { ...this.state, config:JSON.parse(JSON.stringify(this.config)) } }
@@ -92,6 +93,7 @@ export class VirtualControllerService {
     this.starting=true;const epoch=++this.epoch
     try { await this.check();if(epoch!==this.epoch)throw Error('Virtual startup cancelled.');if(!this.state.available)throw Error(this.state.message)
     this.engine.reset();this.lastInput=Date.now();this.lastFrame='';this.lastSend=0
+    this.physicalProduct=productId
     const child=spawn(this.host(),['--run',String(this.config.slot),String(this.config.hz),...(productId===undefined?[]:[String(productId)])],{windowsHide:true,cwd:this.root});this.child=child;this.state.source=source
     child.stdin.on('error',()=>{if(this.child===child)void this.stop('Virtual-controller connection ended.')})
     let buffer='',ready=false
@@ -132,14 +134,14 @@ export class VirtualControllerService {
     try {
       const frame=JSON.parse(this.lastFrame||'{}')
       const keys=(frame.keys??[]).filter((k:unknown)=>Number.isInteger(k)&&Number(k)>0&&Number(k)<256),mouse=(frame.mouse??[]).filter((k:unknown)=>Number.isInteger(k)&&Number(k)>=200&&Number(k)<=204)
-      if(!keys.length&&!mouse.length)return
-      const p=spawn(this.host(),['--release',keys.join(','),mouse.join(',')],{windowsHide:true,cwd:this.root})
+      if(!keys.length&&!mouse.length&&this.physicalProduct===undefined)return
+      const p=spawn(this.host(),['--release',keys.join(','),mouse.join(','),...(this.physicalProduct===undefined?[]:[String(this.config.slot),String(this.physicalProduct)])],{windowsHide:true,cwd:this.root})
       p.on('error',()=>{this.state.message='Playback stopped, but emergency key release could not run. Release any affected keyboard/mouse buttons manually.';this.emit()})
     }catch{/* Host integrity failures already prevent playback. */}
   }
   private cleanup(): void { if(this.timer)clearInterval(this.timer);this.timer=null;this.state.active=false;this.state.source=null;this.paused=false;this.engine.reset() }
   private stopTask:Promise<VirtualStatus>|null=null
-  async stop(message='Simulated controller stopped. Dependent macros are unavailable.'):Promise<VirtualStatus>{
+  async stop(message='Simulated controller stopped. PC macros remain saved for the next session.'):Promise<VirtualStatus>{
     if(this.stopTask)return this.stopTask
     const task=this.finishStop(message);this.stopTask=task
     try{return await task}finally{if(this.stopTask===task)this.stopTask=null}

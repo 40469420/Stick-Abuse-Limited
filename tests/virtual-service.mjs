@@ -16,7 +16,7 @@ try{
  assert.throws(()=>s.save({...config,slot:1}));await s.stop();assert(!s.status.active);assert(calls.some(c=>c.stop==='stop\n'))
  s.selectModel('T3CE');assert.equal(s.status.config.bindings.length,0);s.selectModel('G7ProCE');assert.equal(s.status.config.bindings.length,1)
  const restored=new VirtualControllerService(root,()=>data,()=>{});restored.load();assert.equal(restored.status.active,false);assert.equal(restored.status.config.bindings[0].source,9)
- await s.start('test pad');s.input({...physical,live:false});await new Promise(r=>setTimeout(r,5));assert(!s.status.active)
+ await s.start('test pad',0x10c5);globalThis.__virtual.running.emit('close',1);await new Promise(r=>setTimeout(r,5));assert(calls.some(c=>c.args?.[0]==='--release'&&c.args[3]==='0'&&c.args[4]==='4293'),'worker failure releases vibration only on the configured physical identity');await s.start('test pad');s.input({...physical,live:false});await new Promise(r=>setTimeout(r,5));assert(!s.status.active)
  s.save({...config,bindings:[{source:9,macro:{...config.bindings[0].macro,steps:[{data:50,hold:100,delay:0}]}}]});await s.start('keyboard test');s.input(physical);s.input({...physical,recordKeys:[9]});assert(calls.some(c=>c.frame&&JSON.parse(c.frame).keys.includes(27)))
  globalThis.__virtual.running.emit('close',1);await new Promise(r=>setTimeout(r,5));assert(!s.status.active);assert(calls.some(c=>c.args?.[0]==='--release'&&c.args[1]==='27'),'abnormal worker exit requests emergency key-up')
  const before=calls.length;globalThis.fetch=async()=>({ok:true,arrayBuffer:async()=>new Uint8Array([1,2,3]).buffer});await s.install();assert(!calls.slice(before).some(c=>c.file?.includes('powershell')),'untrusted installer never executes');assert(!s.status.active)

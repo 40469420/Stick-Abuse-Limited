@@ -1,4 +1,4 @@
-export const DEFAULT_THEME={background:'#0c1017',surface:'#141d29',controls:'#1d2b3b',border:'#34475f',text:'#f7ecef',muted:'#b5c8dd',accent:'#5ab8ff',success:'#3ecf8e',warning:'#f5b544',danger:'#ff6b6b',plot:'#e6adff'}
+export const DEFAULT_THEME={background:'#101114',surface:'#181a1f',controls:'#22252c',border:'#30343d',text:'#edeef2',muted:'#a0a6b3',accent:'#a6b5ff',success:'#65d5a0',warning:'#e8bd71',danger:'#f58b92',plot:'#c5acfa'}
 export type Theme=typeof DEFAULT_THEME
 export const THEME_KEY='sal-theme-v1'
 export function sanitizeTheme(value:unknown):Theme{

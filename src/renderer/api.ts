@@ -69,7 +69,7 @@ interface LabApi {
   virtualSave(config: import('../shared/virtual-controller').VirtualConfig): Promise<import('../shared/virtual-controller').VirtualStatus>
   virtualStart(acknowledged: boolean): Promise<import('../shared/virtual-controller').VirtualStatus>
   virtualStop(): Promise<import('../shared/virtual-controller').VirtualStatus>
-  virtualSources(detect:boolean):Promise<Array<{slot:number;lx:number;ly:number;rx:number;ry:number;span:number}>>
+  virtualSources(detect:boolean):Promise<import('../shared/virtual-controller').VirtualSource[]>
   virtualHidHideStatus():Promise<import('../main/hidhide').HidHideStatus>
   virtualHidHide(): Promise<boolean>
   startMacroRecording(id: string): Promise<boolean>

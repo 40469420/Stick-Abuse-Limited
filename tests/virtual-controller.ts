@@ -1,6 +1,6 @@
 import {parseProfile,button,trigger,macro as hardwareMacro} from '../src/shared/profile'
 import assert from 'node:assert/strict'
-import {emptyVirtualConfig,validateVirtualConfig,VirtualMacroEngine,virtualSources,virtualKey,virtualSuppression} from '../src/shared/virtual-controller'
+import {selectVirtualSource,emptyVirtualConfig,validateVirtualConfig,VirtualMacroEngine,virtualSources,virtualKey,virtualSuppression} from '../src/shared/virtual-controller'
 const doc={version:1 as const,enabled:true,pressToTrigger:true,cycle:false,cycleTime:0,steps:[{data:10,hold:20,delay:10},{data:11,hold:30,delay:0}]}
 const config=validateVirtualConfig({...emptyVirtualConfig(),bindings:[{source:9,macro:doc}]})
 assert(virtualSources('G7ProCE').some(s=>s.value===9));assert(virtualSources('T3CE').some(s=>s.value===37));assert(!virtualSources('T3CE').some(s=>s.value===38))
@@ -28,3 +28,13 @@ const m=p();hardwareMacro.setFlags(m.functionKeys[0],{macro:true});assert.throws
 const disabled={...config,bindings:[{source:9,macro:{...doc,enabled:false}}]};assert.deepEqual(virtualSuppression(m,disabled),{})
 assert.deepEqual(virtualSuppression(p(),{...config,bindings:[{source:40,macro:doc}]}),{40:[1,3]},'D-pad diagonal suppression covers both constituent directions')
 console.log('Profile-compatible virtual macros: unrelated mappings/turbo pass through, remapped output suppression and specific collision/keyboard/toggle/macro errors passed.')
+
+const source=(slot:number,product=0x10c5,span=0)=>({slot,product,vendor:0x3537,lx:0,ly:0,rx:0,ry:0,span})
+assert.equal(selectVirtualSource([source(1),source(0,0x103d)],0x10c5)?.slot,1)
+assert.equal(selectVirtualSource([source(0),source(1)],0x10c5),undefined,'identical devices need explicit selection')
+assert.equal(selectVirtualSource([source(0),source(1,0x10c5,20000)],0x10c5,true)?.slot,1)
+assert.equal(selectVirtualSource([source(0,0x10c5,20000),source(1,0x103d,20000)],0x10c5,true),undefined,'multiple moving devices remain ambiguous')
+assert.equal(selectVirtualSource([source(0,0x103d,20000)],0x10c5,true),undefined,'another controller cannot become the physical source')
+assert.equal(selectVirtualSource([{...source(0),vendor:0x045e}],0x10c5),undefined,'virtual Xbox output is never auto-selected')
+assert.equal(selectVirtualSource([source(0)],null),undefined)
+console.log('Physical source matching: exact identity, duplicate devices, movement ambiguity and virtual-output rejection passed.')

@@ -3,6 +3,15 @@ import { bindingKeys, BUTTON_LABELS } from './bindings'
 import { validateMacro, type MacroDocument } from './macros'
 
 export interface VirtualBinding { source: number; macro: MacroDocument }
+export interface VirtualSource { slot: number; lx: number; ly: number; rx: number; ry: number; span: number; vendor?: number; product?: number }
+/** Never guess between identical devices or trust movement from another controller. */
+export function selectVirtualSource(sources: VirtualSource[], productId: number | null, movement = false): VirtualSource | undefined {
+  if (productId === null) return undefined
+  const matches = sources.filter(source => source.vendor === 0x3537 && source.product === productId)
+  if (!movement) return matches.length === 1 ? matches[0] : undefined
+  const moving = sources.filter(source => source.span >= 12000)
+  return moving.length === 1 && matches.includes(moving[0]) ? moving[0] : undefined
+}
 export interface VirtualConfig { version: 1; model: 'G7ProCE' | 'T3CE'; slot: number; hz: number; bindings: VirtualBinding[] }
 export interface VirtualStatus { available: boolean; active: boolean; installing: boolean; message: string; config: VirtualConfig; source: string | null; reports: number; submitUs: number }
 export const emptyVirtualConfig = (): VirtualConfig => ({ version: 1, model: 'G7ProCE', slot: 0, hz: 1000, bindings: [] })
