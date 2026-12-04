@@ -8,6 +8,7 @@ on:
       - 'package*.json'
       - 'tests/webhid*'
       - 'tests/web-*'
+      - 'tests/profile-studio*'
       - '.github/workflows/pages.yml'
   workflow_dispatch:
 permissions:

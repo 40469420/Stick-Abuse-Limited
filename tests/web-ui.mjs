@@ -18,7 +18,7 @@ const component=(tree,name)=>nodes(tree).find(n=>n.type?.name===name)
 const label=n=>[n?.props?.children].flat(Infinity).filter(v=>typeof v==='string').join('')
 const button=(tree,text)=>nodes(tree).find(n=>n.type==='button'&&label(n)===text)
 try{
- let tree=render();assert(component(tree,'Navigation'));assert(button(tree,'Connect controller'));assert(nodes(tree).some(n=>n.props?.className==='page-heading'))
+ let tree=render();assert(component(tree,'DownloadBanner'));assert(component(tree,'Navigation'));assert(button(tree,'Connect controller'));assert(nodes(tree).some(n=>n.props?.className==='page-heading'))
  button(tree,'Connect controller').props.onClick();await new Promise(resolve=>setImmediate(resolve));tree=render()
  assert(button(tree,'Sticks'));assert(button(tree,'Triggers'));assert(button(tree,'Device'));assert(button(tree,'Gyro'))
  assert(button(tree,'PureRaw (Experimentals)').props.disabled,'experimental bypass is visible but requires desktop reconnect recovery')

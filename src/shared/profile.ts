@@ -260,7 +260,10 @@ export function serializeProfile(profile: Profile): Uint8Array {
   const geo = GEOMETRIES[profile.model] ?? GEOMETRIES.G7ProCE
   const out = new Uint8Array(geo.total)
 
-  out.set(encodeName(profile.name), SECTION.Name.offset)
+  // Preserve padding and undecodable bytes when the user did not rename the
+  // hardware profile. History and preset roundtrips must retain every byte.
+  const originalName = profile.funData.bytes.subarray(0, PACKET.Name)
+  out.set(profile.name === decodeName(originalName) ? originalName : encodeName(profile.name), SECTION.Name.offset)
 
   // funData packet is name||fun; write only its fun half (skip the name slot).
   out.set(profile.funData.bytes.subarray(PACKET.Name), geo.funOffset)

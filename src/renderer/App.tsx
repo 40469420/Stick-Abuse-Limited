@@ -1,6 +1,10 @@
 import { isWebVersion } from './api'
 import { DesktopRequired, WEB_DESKTOP_PAGES } from './DesktopRequired'
+import { DownloadBanner } from './DownloadBanner'
 import { Navigation } from './Navigation'
+import { ProfileStudio, type StudioTool } from './ProfileStudio'
+import { SettingsSearch, type SettingsDestination } from './SettingsSearch'
+import { useProfileHistory } from './useProfileHistory'
 import { SimulatedController } from './SimulatedController'
 import type { VirtualConfig, VirtualStatus } from '@shared/virtual-controller'
 import { ProfilesPage } from './ProfilesPage'
@@ -918,6 +922,11 @@ export function AppContent(): JSX.Element {
   const [blob, setBlob] = useState<Uint8Array | null>(null)
   const currentBlob = useRef(blob); currentBlob.current = blob
   const [dirty, setDirty] = useState(false)
+  const [studioTool, setStudioTool] = useState<StudioTool | null>(null)
+  const [searchTarget, setSearchTarget] = useState<{id:string} | null>(null)
+  const studioDevice = useRef('')
+  const editLabel = useRef('Edit controller settings')
+  const restoringDesign = useRef(false)
   const [msg, setMsg] = useState<string | null>(null)
   const [err, setErr] = useState<string | null>(null)
   const [which, setWhich] = useState(0)
@@ -951,7 +960,7 @@ export function AppContent(): JSX.Element {
   useEffect(()=>{let alive=true;void api().virtualStatus().then(s=>{if(alive)setVirtualStatus(s)}).catch(()=>undefined);const off=api().on('virtual:status',s=>{if(alive)setVirtualStatus(s as VirtualStatus)});return()=>{alive=false;off()}},[])
   useEffect(() => { setPcMacros(false) }, [model?.id])
   useEffect(()=>{if(model&&['G7ProCE','T3CE'].includes(model.id)&&!virtualStatus?.active){void api().virtualModel(model.id).then(setVirtualStatus).catch(()=>undefined)}},[model?.id,virtualStatus?.active])
-  async function savePcMacros(config:VirtualConfig):Promise<void>{if(!virtualStatus?.active)notifyVirtualRequired();setVirtualSaving(true);try{setVirtualStatus(await api().virtualSave(config))}finally{setVirtualSaving(false)}}
+  async function savePcMacros(config:VirtualConfig):Promise<void>{if(!virtualStatus?.active)notifyVirtualRequired();setVirtualSaving(true);try{const next=await api().virtualSave(config);setVirtualStatus(next);if(currentBlob.current)workspace.record(currentBlob.current,'Edit PC macro',undefined,next.config)}finally{setVirtualSaving(false)}}
   function choosePcMacros():void{if(virtualStatus?.config.model===model?.id)setPcMacros(true);else setTab('simulated')}
   // Virtual sticks for pad-less Steam shaping: real packets, never written
   // to hardware — the Steam exporter reads these when no profile is loaded.
@@ -999,11 +1008,9 @@ export function AppContent(): JSX.Element {
   })
   useEffect(() => { try { localStorage.setItem('sticklabs.spline', spline ? '1' : '0') } catch { /* session only */ } }, [spline])
   const [design, setDesign] = useState<Array<{ x: number; y: number }>>([])
+  const workspace = useProfileHistory({ side: which, design, spline, pcMacros: virtualStatus?.config ?? null })
+  useEffect(() => { if (window.location.hash.startsWith('#profile=')) { setTab('profiles'); setStudioTool('presets') } }, [])
   const [, force] = useState(0)
-  const bump = (): void => {
-    setDirty(true)
-    force((n) => n + 1)
-  }
 
   useEffect(() => {
     const offPure=api().on('pure:status',v=>{const status=v as import('@shared/pure-raw').PureRawStatus;setPureRecoveryRunning(status.running);setMsg(status.message)})
@@ -1057,6 +1064,7 @@ export function AppContent(): JSX.Element {
 
   async function connect(path: string, selectedCandidate?: Candidate): Promise<void> {
     setErr(null)
+    studioDevice.current = path
     try {
       const cand = selectedCandidate ?? candidates.find((c) => c.path === path)
       if(cand?.productId===0x3519) { await api().disconnect();setConnected(false);setBlob(null);setLeadjoyPath(path);return }
@@ -1093,7 +1101,7 @@ export function AppContent(): JSX.Element {
       const m = identifyModel(cand?.product, cand?.productId) ?? null
       setModel(m)
       if (m && m.support === 'full') {
-        await loadSlot(slot, m.profileLength)
+        await loadSlot(slot, m.profileLength, m.id)
       } else if (m) {
         setBlob(null)
         setMsg(`${m.marketingName} detected — ${m.supportNote}`)
@@ -1140,7 +1148,7 @@ export function AppContent(): JSX.Element {
               supportNote: `Unlisted edition (PID 0x${(cand?.productId ?? 0).toString(16)}) — family proven live by structural check. Report this PID to add it permanently.`
             }
             setModel(variant)
-            await loadSlot(slot, variant.profileLength)
+            await loadSlot(slot, variant.profileLength, variant.id)
           } else {
             setBlob(null)
             setMsg(
@@ -1164,13 +1172,15 @@ export function AppContent(): JSX.Element {
     }
   }
 
-  async function loadSlot(s: number, len = modelLenRef.current): Promise<void> {
+  async function loadSlot(s: number, len = modelLenRef.current, identity = model?.id ?? 'G7ProCE'): Promise<void> {
     setBusy(true)
     setMsg(null)
     setErr(null)
     try {
       const res = await api().readProfile(s, len)
-      setBlob(b64ToBytes(res.bytes))
+      const loaded = b64ToBytes(res.bytes)
+      workspace.loaded(loaded, identity, studioDevice.current, s)
+      setBlob(loaded)
       setSlot(s)
       setDirty(false)
       setLoadId((n) => n + 1)
@@ -1187,9 +1197,10 @@ export function AppContent(): JSX.Element {
     setMsg(null)
     setErr(null)
     try {
-      if (profile && stick.lockStickOutput(profile.sticks, outputLocks)) syncBlob()
+      if (profile) edit(() => { stick.lockStickOutput(profile.sticks, outputLocks) }, 'Apply output locks')
       const res = await api().writeProfile(slot, bytesToB64(blob), modelLen)
       if (res.verified) {
+        workspace.saved(blob)
         if (slot === SHIFT_SLOT) { setSavedAt({ slot, at: Date.now() }); setDirty(false); setMsg('Shift layer written and verified. Use your assigned Shift button from P1-P4 to activate it.'); return true }
         const liveNow = info?.currentProfile
         setSavedAt({ slot, at: Date.now() })
@@ -1252,11 +1263,57 @@ export function AppContent(): JSX.Element {
       blob.set(out)
     }
   }
-  const edit = (fn: () => void): void => {
-    fn()
-    syncBlob()
-    bump()
+  const edit = (fn: () => void, label = editLabel.current, designer?: { points: Array<{x:number;y:number}>; smooth: boolean }): void => {
+    const previous = blob?.slice()
+    try { fn(); syncBlob(); if (blob) { workspace.record(blob, label, designer); setDirty(workspace.dirty(blob)) } else setDirty(true); force(n => n + 1) }
+    catch (error) { if (blob && previous) blob.set(previous); force(n => n + 1); throw error }
   }
+  async function restoreStudio(index: number, direction: 'undo' | 'redo' | 'jump' = 'jump'): Promise<void> {
+    const entry = workspace.active.current
+    if (!connected || !entry || !blob || busy || pureRecoveryRunning || locked || virtualStatus?.active) return
+    const point = entry.history.points[index]; if (!point) return
+    setBusy(true); setErr(null)
+    try {
+      const snapshot = point.snapshot
+      if (snapshot.pcMacros && JSON.stringify(snapshot.pcMacros) !== JSON.stringify(virtualStatus?.config)) setVirtualStatus(await api().virtualSave(snapshot.pcMacros))
+      workspace.move(index, direction)
+      restoringDesign.current = true
+      setBlob(Uint8Array.from(snapshot.bytes)); setSpline(snapshot.spline); setDesign(snapshot.designs[which].map(point => ({...point})))
+      snapshot.designs.forEach((points, side) => { try { localStorage.setItem(`sticklab.design.${slot}.${side}`, JSON.stringify(points)) } catch {} })
+      setDirty(workspace.dirty(snapshot.bytes)); setLoadId(n => n + 1)
+      setMsg(`Restored history point ${index + 1}. Profile changes are staged; Write to controller to apply.`)
+    } catch (error) { setErr((error as Error).message) } finally { setBusy(false) }
+  }
+  function applyStudio(bytes: Uint8Array, label: string): void {
+    if (!connected || !blob || bytes.length !== blob.length || busy || pureRecoveryRunning || locked || virtualStatus?.active) return
+    blob.set(bytes)
+    workspace.record(blob, label)
+    setDirty(workspace.dirty(blob)); force(n => n + 1)
+    const snapshot = workspace.active.current?.history.current
+    if (snapshot) { setDesign(snapshot.designs[which].map(point => ({...point}))); snapshot.designs.forEach((points, side) => { try { localStorage.setItem(`sticklab.design.${slot}.${side}`, JSON.stringify(points)) } catch {} }) }
+    setMsg(`${label} staged. Review the comparison, then Write to controller to apply.`)
+  }
+  function navigateSetting(destination: SettingsDestination): void {
+    setTab(destination.page); if (destination.tuning) setTuningSection(destination.tuning); if (destination.calibration) setCalibrationView(destination.calibration); setStudioTool(destination.tool ?? null); setSearchTarget({id:destination.id})
+  }
+  useEffect(() => {
+    if (!searchTarget) return
+    const target = document.getElementById('setting-' + searchTarget.id)
+    if (!target) { document.getElementById('workspace')?.scrollTo({top:0,behavior:'smooth'}); return }
+    target.scrollIntoView({block:'start',behavior:'smooth'}); target.classList.add('setting-highlight')
+    const timer = setTimeout(() => target.classList.remove('setting-highlight'), 1800)
+    return () => clearTimeout(timer)
+  }, [searchTarget, tab, tuningSection, calibrationView, studioTool, loadId])
+  useEffect(() => {
+    const listener = (event: KeyboardEvent): void => {
+      const target = event.target as HTMLElement
+      if (target.closest('input,textarea,select,[contenteditable=true]') || document.querySelector('dialog[open]') || !(event.ctrlKey || event.metaKey) || event.altKey) return
+      const undo = event.key.toLowerCase() === 'z' && !event.shiftKey, redo = event.key.toLowerCase() === 'y' || event.key.toLowerCase() === 'z' && event.shiftKey
+      const index = undo ? workspace.active.current?.history.undoTarget : redo ? workspace.active.current?.history.redoTarget : null
+      if (index !== null && index !== undefined) { event.preventDefault(); void restoreStudio(index, undo ? 'undo' : 'redo') }
+    }
+    window.addEventListener('keydown', listener); return () => window.removeEventListener('keydown', listener)
+  }, [blob, busy, pureRecoveryRunning, virtualStatus?.active, which, spline, connected, model?.id])
 
   /** Mutate a virtual (Steam-only) stick — no blob, no pad, just rerender. */
   const editVirtual = (fn: () => void): void => {
@@ -1306,6 +1363,7 @@ export function AppContent(): JSX.Element {
   // change: prefer a saved design, else start from the pad's 5 points.
   useEffect(() => {
     if (!pkt) return
+    if (restoringDesign.current) { restoringDesign.current = false; return }
     setMeasuring(null)
     try {
       const saved = window.localStorage.getItem(designKey)
@@ -1344,7 +1402,7 @@ export function AppContent(): JSX.Element {
   function stageDesign(next: Array<{x:number;y:number}>, smooth = spline): void {
     if(!pkt || busy) return
     setDesign(next)
-    edit(()=>stageCurve(pkt,next,smooth))
+    edit(()=>stageCurve(pkt,next,smooth), 'Edit stick response curve', { points: next, smooth })
   }
   function syncDesignFromCopy(): void { if(pkt) setDesign(stick.curve(pkt).map(p=>({...p}))) }
 
@@ -1359,7 +1417,8 @@ export function AppContent(): JSX.Element {
       profile.sticks[requestedSide].bytes.set(fresh.sticks[requestedSide].bytes.slice(11,24),11)
       const next=serializeProfile(profile)
       const saved=b64ToBytes(read.bytes)
-      setBlob(next); setDirty(next.some((v,i)=>v!==saved[i]))
+      workspace.saved(saved)
+      edit(() => {}, 'Reload saved curve')
       setDesign(stick.curve(fresh.sticks[requestedSide]).map(p=>({...p})))
       setMsg('Curve reloaded from the controller; other staged settings kept.')
     } catch(e) { setErr((e as Error).message) } finally { setBusy(false) }
@@ -1368,14 +1427,15 @@ export function AppContent(): JSX.Element {
   if(leadjoyPath) return <LeadJoyPanel path={leadjoyPath} onBack={()=>setLeadjoyPath(null)} />
 
   return (
-    <div className="app">
+    <div className="app" onClickCapture={event => { const button = (event.target as HTMLElement).closest('button'); if (button) editLabel.current = button.textContent?.trim().slice(0, 100) || 'Edit controller settings' }} onChangeCapture={event => { const target = event.target as HTMLElement; const field = target.getAttribute('aria-label') || target.closest('label')?.textContent || target.closest('.slider-field')?.querySelector('.label')?.textContent; const section = target.closest('.card')?.querySelector('h3')?.textContent; editLabel.current = [section, field].filter(Boolean).join(' · ').slice(0, 120) || 'Edit controller settings' }}>
       <a className="skip-link" href="#workspace">Skip to workspace</a>
       {virtualToast && <div className="app-toast" role="status" aria-live="polite"><span>Simulated controller must be turned ON</span><button aria-label="Dismiss notification" onClick={() => setVirtualToast(false)}>×</button></div>}
       <aside className="sidebar">
         <div className="brand">
           <h1 className="app-brand"><span>Stick Abuse<small>Controller workspace</small></span><button className="app-brand-link" title="Open Stick Abuse on GitHub" aria-label="Open Stick Abuse on GitHub" onClick={() => void api().openExternal('https://github.com/40469420/Stick-Abuse-Limited')}><img className="app-brand-icon" src={appIcon} alt="" aria-hidden="true" /></button></h1>
         </div>
-        <Navigation page={tab} onChange={setTab} />
+        <SettingsSearch navigate={navigateSetting} />
+        <Navigation page={tab} onChange={page=>{setTab(page);if(page==='profiles')setStudioTool('presets')}} />
         <details className="device-panel" open={!connected}>
           <summary><span className={`dot ${connected ? 'good' : ''}`} /><span>{connected ? model?.marketingName ?? 'Controller connected' : 'Connect a controller'}</span><span className="device-chevron">⌄</span></summary>
           <div className="stack device-panel-body" style={{ gap: 10 }}>
@@ -1474,6 +1534,7 @@ export function AppContent(): JSX.Element {
             <h2>{PAGE_INFO[tab][0]}</h2>
             <span className="sub">{PAGE_INFO[tab][1]}</span>
           </div>
+          {isWebVersion() && <DownloadBanner />}
           <span className={`connection-pill${connected ? ' connected' : ''}`}><span className={`dot ${connected ? 'good' : ''}`} />{connected ? model?.marketingName ?? 'Connected' : 'No controller connected'}</span>
         </header>
           {modelId !== 'Apex5' && !['center', 'calibrate', 'firmware', 'marius', 'steam', 'profiles', 'simulated'].includes(tab) && !(isWebVersion() && WEB_DESKTOP_PAGES.has(tab)) && !(tab === 'macros' && pcMacros) && <div className="profile-toolbar">
@@ -1509,8 +1570,14 @@ export function AppContent(): JSX.Element {
             <button className={`btn ${calibrationView === 'center' ? '' : 'ghost'}`} onClick={() => setCalibrationView('center')}>Center offsets</button>
           </div>}
           {isWebVersion() && WEB_DESKTOP_PAGES.has(tab) && !(tab === 'calibrate' && calibrationView === 'center') ? <DesktopRequired page={tab} /> : <>
+          <div className="studio-toolbar" aria-label="Profile editing tools">
+            <button className="btn ghost sm" disabled={!connected || !workspace.active.current || workspace.active.current.history.undoTarget === null || busy || pureRecoveryRunning || !!virtualStatus?.active} onClick={() => { const index = workspace.active.current?.history.undoTarget; if (index !== null && index !== undefined) void restoreStudio(index, 'undo') }}>Undo</button>
+            <button className="btn ghost sm" disabled={!workspace.active.current || workspace.active.current.history.redoTarget === null || busy || pureRecoveryRunning || !!virtualStatus?.active} onClick={() => { const index = workspace.active.current?.history.redoTarget; if (index !== null && index !== undefined) void restoreStudio(index, 'redo') }}>Redo</button>
+            {([['history', 'History'], ['compare', 'Before / after'], ['wizard', 'Quick tuning'], ['presets', 'Presets & sharing']] as const).map(([tool, label]) => <button key={tool} className={'btn sm ' + (studioTool === tool ? 'primary' : 'ghost')} aria-pressed={studioTool === tool} onClick={() => setStudioTool(studioTool === tool ? null : tool)}>{label}</button>)}
+          </div>
+          {studioTool && <div id={'setting-' + studioTool}><ProfileStudio key={studioTool + ':' + slot + ':' + modelId} tool={studioTool} close={() => setStudioTool(null)} bytes={blob} baseline={workspace.active.current?.saved ?? null} model={modelId} history={workspace.active.current?.history ?? null} locked={!connected || busy || pureRecoveryRunning || locked || !!virtualStatus?.active} live={live} restore={restoreStudio} apply={applyStudio} /></div>}
           {slot === SHIFT_SLOT && <div className="card"><SectionTitle title="Editing the Shift layer">This is the shared fifth profile, used by a button assigned to Shift in P1-P4. Configure and write it here; writing does not activate it. Stick, trigger, gyro and binding changes apply only while the layer is active. Return to a base profile to assign a Shift button.</SectionTitle>
-            <button className="btn ghost" disabled={busy} onClick={() => { const source = Number(window.prompt('Copy which saved controller profile into Shift? Enter 1, 2, 3 or 4.', '3')); if (![1,2,3,4].includes(source)) return; void (async () => { setBusy(true); try { const read = await api().readProfile(source, PROFILE_LENGTH); setBlob(copyToShift(b64ToBytes(read.bytes))); setDirty(true); setLoadId(n=>n+1); setMsg(`Copied saved P${source} into the working Shift layer. Write to apply.`) } catch(e) { setErr((e as Error).message) } finally { setBusy(false) } })() }}>Copy a saved base profile</button>
+            <button className="btn ghost" disabled={busy} onClick={() => { const source = Number(window.prompt('Copy which saved controller profile into Shift? Enter 1, 2, 3 or 4.', '3')); if (![1,2,3,4].includes(source)) return; void (async () => { setBusy(true); try { const read = await api().readProfile(source, PROFILE_LENGTH); applyStudio(copyToShift(b64ToBytes(read.bytes)), 'Copy base profile into Shift'); setLoadId(n=>n+1); setMsg(`Copied saved P${source} into the working Shift layer. Write to apply.`) } catch(e) { setErr((e as Error).message) } finally { setBusy(false) } })() }}>Copy a saved base profile</button>
           </div>}
           {showSafety && (
             <div className="card" style={{ marginBottom: 16, borderColor: 'var(--warn)' }}>
@@ -1661,7 +1728,7 @@ export function AppContent(): JSX.Element {
                 <div className="stack" style={{ gap: 16 }}>
                   <StickRangePreview range={dz} side={which} originalAvailable={modelId === 'G7ProCE'} enabled={stick.enabled(pkt)} />
                   <div className="card">
-                    <div className="section-title"><h3>Dead zone + anti-deadzone — 0.1% steps</h3><Help title="Dead zone + anti-deadzone — 0.1% steps">Stored ×10 (50 = 5%). <strong>Start/End</strong> bound the input: below Start = no output, past End = already full. <strong>Anti-deadzone</strong> is the output floor/ceiling: raising Anti-start lifts the minimum output so small deflections bite sooner — the snap setting for FPS.</Help></div>
+                    <div className="section-title" id="setting-deadzones"><h3>Dead zone + anti-deadzone — 0.1% steps</h3><Help title="Dead zone + anti-deadzone — 0.1% steps">Stored ×10 (50 = 5%). <strong>Start/End</strong> bound the input: below Start = no output, past End = already full. <strong>Anti-deadzone</strong> is the output floor/ceiling: raising Anti-start lifts the minimum output so small deflections bite sooner — the snap setting for FPS.</Help></div>
                     <div className="stack" style={{ gap: 12, marginTop: 8 }}>
                       <Slider label="Start (input below = 0)" value={dz.begin / 10} min={0} max={(dz.end-1)/10} step={0.1} unit="%" onChange={(v) => edit(() => stick.setDeadzone(pkt, { ...stick.deadzone(pkt), begin: Math.round(v * 10) }))} format={(v) => `${v.toFixed(1)}%`} />
                       <Slider label="End (input above = full)" value={dz.end / 10} min={(dz.begin+1)/10} max={100} step={0.1} unit="%" onChange={(v) => edit(() => stick.setDeadzone(pkt, { ...stick.deadzone(pkt), end: Math.round(v * 10) }))} format={(v) => `${v.toFixed(1)}%`} />
@@ -1753,7 +1820,7 @@ export function AppContent(): JSX.Element {
                 </div>
                 <div className="stack" style={{ gap: 16 }}>
                   <div className="card">
-                    <div className="section-title"><h3>Custom curve designer — {design.length} points</h3><Help title="Control details">The pad stores exactly <strong>5 points</strong>, so this is a free-point canvas (2–10): <span style={{ color: getComputedStyle(document.documentElement).getPropertyValue('--accent-2').trim() }}>● red = your design, drag it</span>, <span style={{ color: 'var(--warn)' }}>▢ orange dashed = the 5 bytes that will be written</span>. Dual-zone presets mimic a dynamic response — the pad has no speed sensing, so this is the static LUT a dynamic curve averages to.</Help></div>
+                    <div className="section-title" id="setting-curve"><h3>Custom curve designer — {design.length} points</h3><Help title="Control details">The pad stores exactly <strong>5 points</strong>, so this is a free-point canvas (2–10): <span style={{ color: getComputedStyle(document.documentElement).getPropertyValue('--accent-2').trim() }}>● red = your design, drag it</span>, <span style={{ color: 'var(--warn)' }}>▢ orange dashed = the 5 bytes that will be written</span>. Dual-zone presets mimic a dynamic response — the pad has no speed sensing, so this is the static LUT a dynamic curve averages to.</Help></div>
                     <CurvePlot points={design.length >= 2 ? design : padCurve} onChange={(next) => stageDesign(next)} overlay={quantized} smooth={spline} />
                     <div className="row" style={{ gap: 8, margin: '8px 0' }}>
                       <span className="pill">Edits stage immediately · Write to apply</span>
@@ -1815,7 +1882,7 @@ export function AppContent(): JSX.Element {
 
 
                   <div className="card">
-                    <div className="section-title"><h3>Controller Rate</h3><Help title="Controller Rate">How fast this stick answers in Mouse mode — higher moves the cursor more per deflection. It does <strong>not</strong> change how often the pad sends inputs; that is the Polling card. Only applies while Output is Mouse. 300* stores the maximum byte value of 255; None stores the stock neutral value of 50.</Help></div>
+                    <div className="section-title" id="setting-controller-rate"><h3>Controller Rate</h3><Help title="Controller Rate">How fast this stick answers in Mouse mode — higher moves the cursor more per deflection. It does <strong>not</strong> change how often the pad sends inputs; that is the Polling card. Only applies while Output is Mouse. 300* stores the maximum byte value of 255; None stores the stock neutral value of 50.</Help></div>
                     <div className="stack" style={{ gap: 12 }}>
                       <label className="row"><input type="checkbox" checked={outputLocks[which]} onChange={e => { const next: [boolean, boolean] = [...outputLocks]; next[which] = e.target.checked; setOutputLocks(next) }} />Lock normal stick output<Help title="Output lock">On Write, prevents this stick from using Mouse output by restoring its normal left/right stick destination. Saved on this PC; it does not change your curve or sensitivity.</Help></label>
                       <div className="row spread">
@@ -1854,7 +1921,7 @@ export function AppContent(): JSX.Element {
 
 
                   <div className="card">
-                    <div className="section-title"><h3>Shape</h3><Help title="Shape">Round and square control diagonal reach. Linear full range also resets deadzones, output limits, curve and axis balance. Linear keeps processing enabled. PureRaw clears a firmware processing flag but does not reliably bypass every stage. PureRaw Deadzone (Processing) keeps processing enabled and neutralizes only the curve; selecting another shape enables processing again. Calibration and game sensitivity may still affect behavior.</Help></div>
+                    <div className="section-title" id="setting-shape"><h3>Shape</h3><Help title="Shape">Round and square control diagonal reach. Linear full range also resets deadzones, output limits, curve and axis balance. Linear keeps processing enabled. PureRaw clears a firmware processing flag but does not reliably bypass every stage. PureRaw Deadzone (Processing) keeps processing enabled and neutralizes only the curve; selecting another shape enables processing again. Calibration and game sensitivity may still affect behavior.</Help></div>
                     <div className="stack" style={{ gap: 8 }}>
                       {(
                         [
@@ -1942,7 +2009,7 @@ export function AppContent(): JSX.Element {
               <div className="two" style={{ alignItems: 'start' }}>
                 <div className="stack" style={{ gap: 16 }}>
                   <div className="card">
-                    <SectionTitle title="Polling rate">Select the controller's report-rate gear. Rate labels are vendor claims; use Lab to measure reports received by the computer. The 2K option is inferred and has no confirmed vendor label.</SectionTitle>
+                    <span id="setting-polling"/><SectionTitle title="Polling rate">Select the controller's report-rate gear. Rate labels are vendor claims; use Lab to measure reports received by the computer. The 2K option is inferred and has no confirmed vendor label.</SectionTitle>
                     <div className="row wrap" style={{ gap: 8, margin: '10px 0' }}>
                       {rates.filter((o) => o.hz >= 1000).map((o) => (
                         <button
@@ -1974,7 +2041,7 @@ export function AppContent(): JSX.Element {
 
 
                   <div className="card">
-                    <SectionTitle title="Bit depth — 8–24">8–12 are standard settings. Higher values are experimental firmware requests and may be ignored or produce unusual quantisation. A setting label does not prove sensor resolution. Use Lab → Bit-depth verification to compare vendor original-axis data and XInput output.</SectionTitle>
+                    <span id="setting-resolution"/><SectionTitle title="Bit depth — 8–24">8–12 are standard settings. Higher values are experimental firmware requests and may be ignored or produce unusual quantisation. A setting label does not prove sensor resolution. Use Lab → Bit-depth verification to compare vendor original-axis data and XInput output.</SectionTitle>
                     <p className="hint">Anything above 12 is a gimmick, but people want the options so they stay</p>
                     <div className="row wrap" style={{ gap: 8, margin: '10px 0' }}>
                       {STICK_RESOLUTION_OPTIONS.map((o) => (
