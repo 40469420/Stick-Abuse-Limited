@@ -1,6 +1,6 @@
 {
   "name": "g7-stick-lab",
-  "version": "4.0.0",
+  "version": "4.1.0",
   "description": "Stick-Abuse-Limited - controller tuning, RC filters, bindings, macros, triggers, gyro and calibration",
   "main": "out/main/index.js",
   "author": "Kai",
@@ -10,7 +10,7 @@
     "build": "node scripts/build-virtual-host.mjs && electron-vite build",
     "start": "electron-vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
-    "test": "node scripts/test.mjs && node tests/bench-native.mjs && node tests/lifecycle.mjs && node tests/terms.mjs && node tests/macros-ui.mjs && node tests/virtual-service.mjs && node tests/virtual-native.mjs && node tests/hidhide.mjs && node tests/hidhide-native.mjs && node tests/leadjoy-worker.mjs && node tests/deeppoll-native.mjs && node tests/firmware-native.mjs",
+    "test": "node scripts/test.mjs && node tests/bench-native.mjs && node tests/lifecycle.mjs && node tests/terms.mjs && node tests/macros-ui.mjs && node tests/profile-studio-ui.mjs && node tests/profile-studio-wizard.mjs && node tests/virtual-service.mjs && node tests/virtual-native.mjs && node tests/hidhide.mjs && node tests/hidhide-native.mjs && node tests/leadjoy-worker.mjs && node tests/deeppoll-native.mjs && node tests/firmware-native.mjs",
     "dist": "node scripts/build-virtual-host.mjs && node scripts/build-firmware-host.mjs && electron-vite build && electron-builder --win",
     "dist:portable": "node scripts/build-virtual-host.mjs && node scripts/build-firmware-host.mjs && electron-vite build && electron-builder --win portable"
   },
@@ -73,7 +73,7 @@
     ],
     "npmRebuild": false,
     "releaseInfo": {
-      "releaseName": "Stick Abuse 4.0: Adderall (Lite)",
+      "releaseName": "Stick Abuse 4.1: Adderall (Lite)",
       "releaseNotesFile": "RELEASE-NOTES.md"
     }
   }

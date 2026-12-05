@@ -37,6 +37,7 @@ const entry =
         'tests/t3ce.ts',
         'tests/t3ce-macros.ts',
         'tests/virtual-controller.ts',
+        'tests/profile-studio.ts',
         'tests/steamcfg.ts',
         'tests/rc.ts',
         'tests/rc-capture.ts',
