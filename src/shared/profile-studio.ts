@@ -50,6 +50,16 @@ export function parseCard(text: string): ProfileCard {
   if (text.length > 100000) throw Error('Profile card is too large.')
   return validateCard(JSON.parse(text))
 }
+export function parsePresetImport(text: string): ProfileCard[] {
+  if (text.length > 20000000) throw Error('Preset backup is too large.')
+  const value = JSON.parse(text)
+  if (value?.format !== 'stick-abuse-preset-library') return [validateCard(value)]
+  if (value.version !== 1 || !Array.isArray(value.cards) || !value.cards.length || value.cards.length > 200) throw Error('Invalid preset library backup.')
+  return value.cards.map(validateCard)
+}
+export function exportPresetLibrary(cards: ProfileCard[]): string {
+  return JSON.stringify({ format: 'stick-abuse-preset-library', version: 1, cards: cards.map(validateCard) }, null, 2)
+}
 export function profileFields(bytes: ArrayLike<number>, model: string): Record<string, string> {
   const p = parseProfile(Uint8Array.from(bytes), model), fields: Record<string, string> = {}
   for (const [index, packet] of p.sticks.entries()) {
@@ -87,14 +97,19 @@ export class TuningSamples {
   count = 0
   centers = [0, 0]
   sectors = [Array(8).fill(0) as number[], Array(8).fill(0) as number[]]
-  add(axes: number[], sweep: boolean): void {
-    if (axes.length !== 4 || axes.some(value => !Number.isFinite(value) || Math.abs(value) > 1.5)) return
+  reset(sweep: boolean): void {
+    if (sweep) this.sectors = [Array(8).fill(0), Array(8).fill(0)]
+    else { this.count = 0; this.centers = [0, 0]; this.sectors = [Array(8).fill(0), Array(8).fill(0)] }
+  }
+  add(axes: number[], sweep: boolean): boolean {
+    if (axes.length !== 4 || axes.some(value => !Number.isFinite(value) || Math.abs(value) > 1.5)) return false
     this.count++
     for (let side = 0; side < 2; side++) {
       const x = axes[side * 2], y = axes[side * 2 + 1], radius = Math.hypot(x, y)
       if (!sweep) this.centers[side] = Math.max(this.centers[side], radius)
       else if (radius >= .5) { const sector = Math.floor((Math.atan2(y, x) + Math.PI) / (2 * Math.PI) * 8) % 8; this.sectors[side][sector] = Math.max(this.sectors[side][sector], radius) }
     }
+    return true
   }
   suggestions(): Array<{ begin: number; end: number }> {
     if (!this.count) throw Error('No fresh controller samples were captured.')

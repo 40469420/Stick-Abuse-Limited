@@ -201,3 +201,7 @@ input[type=checkbox], input[type=radio] { accent-color: var(--accent); width: 15
 .desktop-download-banner:focus-visible { outline: 3px solid var(--accent); outline-offset: 4px; }
 @media (max-width: 1150px) { .topbar:has(.desktop-download-banner) { flex-wrap: wrap; gap: 16px; } .desktop-download-banner { order: 3; flex-basis: 100%; max-width: none; margin: 0; } }
 .profile-studio .note { overflow-wrap: anywhere; }
+.preset-preview { padding: 20px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--bg); }
+.preset-preview img { display: block; width: min(100%, 900px); height: auto; aspect-ratio: 5 / 3; margin: 16px auto; border-radius: 16px; }
+.preset-filters > input { flex: 1; min-width: 200px; }
+.comparison-changed td { background: color-mix(in srgb, var(--accent) 7%, transparent); }

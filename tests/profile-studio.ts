@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { applyQuickTuning, cardSvg, createCard, initialSnapshot, parseCard, ProfileHistory, sameBytes, TuningSamples, validateCard } from '../src/shared/profile-studio'
+import { applyQuickTuning, cardSvg, createCard, exportPresetLibrary, parsePresetImport, initialSnapshot, parseCard, ProfileHistory, sameBytes, TuningSamples, validateCard } from '../src/shared/profile-studio'
 import { GEOMETRIES, parseProfile, stick } from '../src/shared/profile'
 const make = (length: number): Uint8Array => Uint8Array.from({length}, (_, index) => index * 31 % 256)
 for (const [model,length] of [['G7ProCE',1070],['T3CE',1935]] as const) {
@@ -17,6 +17,10 @@ for (const [model,length] of [['G7ProCE',1070],['T3CE',1935]] as const) {
   assert.throws(()=>history.move(500),/unavailable/)
   const card=createCard(Uint8Array.from(start.bytes),model,'My custom preset','A saved profile')
   assert.deepEqual(parseCard(JSON.stringify(card)).bytes,start.bytes)
+  assert.deepEqual(parsePresetImport(exportPresetLibrary([card])),[card])
+  assert.deepEqual(parsePresetImport(JSON.stringify(card)),[card])
+  assert.throws(()=>parsePresetImport(JSON.stringify({format:'stick-abuse-preset-library',version:1,cards:[card,{...card,bytes:[]}]})),/Invalid/,'one corrupt card rejects the whole backup')
+  assert.throws(()=>parsePresetImport(JSON.stringify({format:'stick-abuse-preset-library',version:9,cards:[card]})),/Invalid/)
   assert.equal(validateCard({...card,name:'Renamed'}).name,'Renamed')
   assert.throws(()=>validateCard({...card,model:'Apex5'}),/Invalid/)
   assert.throws(()=>validateCard({...card,bytes:card.bytes.slice(1)}),/Invalid/)
@@ -36,4 +40,7 @@ const samples=new TuningSamples();assert.throws(()=>samples.suggestions(),/No fr
 samples.add([.01,0,.02,0],false);for(let i=0;i<8;i++){const a=(i+.5)*Math.PI/4-Math.PI;samples.add([Math.cos(a)*.95,Math.sin(a)*.95,Math.cos(a)*.9,Math.sin(a)*.9],true)}
 const suggestions=samples.suggestions();assert.equal(suggestions[0].begin,15);assert.equal(suggestions[1].begin,25);assert(suggestions[0].end>=949&&suggestions[0].end<=950);assert(suggestions[1].end>=899&&suggestions[1].end<=900)
 const partial=new TuningSamples();partial.add([1,0,1,0],true);assert.equal(partial.suggestions()[0].end,1000,'incomplete sweep never claims complete range')
+assert.equal(samples.add([NaN,0,0,0],false),false)
+samples.reset(true);assert.equal(samples.suggestions()[0].end,1000);assert.equal(samples.suggestions()[0].begin,15,'retrying the sweep retains measured rest')
+samples.reset(false);samples.add([.001,0,.001,0],false);assert.equal(samples.suggestions()[0].begin,6,'retrying rest discards a previous disturbed capture')
 console.log('Profile studio: immutable full-byte history, branch restoration, designer state, named-card validation, SVG escaping, wizard preservation and measured suggestions passed.')

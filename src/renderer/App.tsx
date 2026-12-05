@@ -1288,6 +1288,8 @@ export function AppContent(): JSX.Element {
     if (!connected || !blob || bytes.length !== blob.length || busy || pureRecoveryRunning || locked || virtualStatus?.active) return
     blob.set(bytes)
     workspace.record(blob, label)
+    restoringDesign.current = true
+    setLoadId(value => value + 1)
     setDirty(workspace.dirty(blob)); force(n => n + 1)
     const snapshot = workspace.active.current?.history.current
     if (snapshot) { setDesign(snapshot.designs[which].map(point => ({...point}))); snapshot.designs.forEach((points, side) => { try { localStorage.setItem(`sticklab.design.${slot}.${side}`, JSON.stringify(points)) } catch {} }) }
@@ -2001,7 +2003,7 @@ export function AppContent(): JSX.Element {
                 </div>
               </div>
               )}
-              {tab === 'sticks' && tuningSection === 'triggers' && modelId === 'G7ProCE' && <section className="workspace-section"><div className="workspace-heading"><h3>{which === 0 ? 'Left' : 'Right'} trigger</h3><KeyIcon value={which ? 20 : 19} /></div><TriggerTuning key={`triggers:${slot}:${loadId}`} side={which} profile={profile} edit={edit} busy={busy} /></section>}
+              {tab === 'sticks' && tuningSection === 'triggers' && modelId === 'G7ProCE' && <section id="setting-triggers" className="workspace-section"><div className="workspace-heading"><h3>{which === 0 ? 'Left' : 'Right'} trigger</h3><KeyIcon value={which ? 20 : 19} /></div><TriggerTuning key={`triggers:${slot}:${loadId}`} side={which} profile={profile} edit={edit} busy={busy} /></section>}
               {tab === 'sticks' && tuningSection === 'device' && (
               <>
                 <div className="workspace-heading"><h3>Device</h3><span>Controller-wide settings</span></div>
@@ -2107,7 +2109,7 @@ export function AppContent(): JSX.Element {
               <div className="msg"><h3>Connect a G7 Pro 8K</h3><p>Center-offset commands are currently verified against the G7 Pro 8K software path only.</p></div>
           )}
           {tab === 'firmware' && <FirmwarePanel hasUnsavedEdits={dirty} connectedModel={connected ? modelId : null} connectedProductId={pid} />}
-          {tab === 'sticks' && tuningSection === 'gyro' && connected && profile && modelId === 'G7ProCE' && <GyroTuning key={`gyro:${slot}:${loadId}`} profile={profile} edit={edit} busy={busy} />}
+          {tab === 'sticks' && tuningSection === 'gyro' && connected && profile && modelId === 'G7ProCE' && <section id="setting-gyro"><GyroTuning key={`gyro:${slot}:${loadId}`} profile={profile} edit={edit} busy={busy} /></section>}
           {tab === 'bindings' && (connected && profile && ['G7ProCE', 'T3CE'].includes(modelId) ? <Bindings key={`${slot}:${loadId}`} profile={profile} modelId={modelId} edit={edit} busy={busy} shiftLayer={slot === SHIFT_SLOT} /> : <div className="note">Connect an identified G7 Pro 8K or Tarantula 8K and load a profile to edit bindings.</div>)}
           {tab === 'macros' && (connected && profile && ['G7ProCE', 'T3CE'].includes(modelId) ? <Macros key={`macros:${slot}:${loadId}:${pcMacros}`} profile={profile} edit={edit} busy={busy||virtualSaving} virtual={pcMacros&&virtualStatus?.config.model===modelId?{config:virtualStatus.config,save:savePcMacros}:undefined} /> : <div className="note">Connect an identified G7 Pro 8K or Tarantula 8K and load a profile to edit macros.</div>)}
           {tab === 'rc' && (

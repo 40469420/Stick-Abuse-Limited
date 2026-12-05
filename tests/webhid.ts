@@ -1,3 +1,4 @@
+import {version} from '../package.json'
 import assert from 'node:assert/strict'
 import {Transport,devices,remember} from '../src/web/transport'
 import {compatible} from '../src/web/hid-types'
@@ -33,7 +34,7 @@ const documentTarget=new EventTarget();Object.assign(documentTarget,{hidden:fals
 const hid=new EventTarget();Object.assign(hid,{getDevices:async()=>[fake],requestDevice:async()=>[fake]});Object.defineProperty(globalThis,'navigator',{value:{hid},configurable:true})
 const storage=new Map<string,string>();Object.defineProperty(globalThis,'localStorage',{value:{getItem:(k:string)=>storage.get(k),setItem:(k:string,v:string)=>storage.set(k,v)},configurable:true})
 installWebApi();const api=(window as any).sticklab
-assert.equal(await api.version(),'4.0.0 · WebHID')
+assert.equal(await api.version(),`${version} · WebHID`)
 assert.equal(await api.virtualKeyboardRecording('browser-keyboard',true),true,'browser recording does not require a Windows playback lease')
 await assert.rejects(api.virtualStart(true),/Download a local version/)
 await assert.rejects(api.virtualInstall(),/Download a local version/)
