@@ -205,3 +205,12 @@ input[type=checkbox], input[type=radio] { accent-color: var(--accent); width: 15
 .preset-preview img { display: block; width: min(100%, 900px); height: auto; aspect-ratio: 5 / 3; margin: 16px auto; border-radius: 16px; }
 .preset-filters > input { flex: 1; min-width: 200px; }
 .comparison-changed td { background: color-mix(in srgb, var(--accent) 7%, transparent); }
+.website-downloads { display: flex; align-items: stretch; gap: 16px; flex: 1 1 700px; min-width: 0; max-width: 1000px; margin: 0 24px; }
+.website-downloads .desktop-download-banner { flex: 1 1 45%; max-width: none; min-width: 0; margin: 0; padding: 14px 18px; }
+.website-downloads .desktop-download-banner strong { font-size: clamp(13px, 1.1vw, 19px); }
+.overlay-ad-banner { flex: 1 1 55%; display: flex; align-items: center; min-width: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 12px; background: #12151b; transition: border-color .15s; }
+.overlay-ad-banner img { display: block; width: 100%; height: auto; }
+.overlay-ad-banner:hover { border-color: var(--accent); }
+.overlay-ad-banner:focus-visible { outline: 3px solid var(--accent); outline-offset: 4px; }
+@media (max-width: 1500px) { .topbar:has(.website-downloads) { flex-wrap: wrap; gap: 16px; } .website-downloads { order: 3; flex-basis: 100%; max-width: none; margin: 0; } }
+@media (max-width: 700px) { .website-downloads { flex-direction: column; } .website-downloads .desktop-download-banner { order: 0; } .overlay-ad-banner { flex-basis: auto; } }
