@@ -214,3 +214,12 @@ input[type=checkbox], input[type=radio] { accent-color: var(--accent); width: 15
 .overlay-ad-banner:focus-visible { outline: 3px solid var(--accent); outline-offset: 4px; }
 @media (max-width: 1500px) { .topbar:has(.website-downloads) { flex-wrap: wrap; gap: 16px; } .website-downloads { order: 3; flex-basis: 100%; max-width: none; margin: 0; } }
 @media (max-width: 700px) { .website-downloads { flex-direction: column; } .website-downloads .desktop-download-banner { order: 0; } .overlay-ad-banner { flex-basis: auto; } }
+.overlay-ad-artwork { display: block; position: relative; width: 100%; aspect-ratio: 5; overflow: hidden; background: #0c0d11; }
+.overlay-ad-artwork picture { display: block; }
+.overlay-ad-artwork img, .overlay-ad-artwork video { width: 100%; height: 100%; object-fit: cover; }
+.overlay-ad-artwork video { position: absolute; inset: 0; opacity: 0; }
+.overlay-ad-artwork video.loaded { opacity: 1; }
+.website-downloads .desktop-download-banner { order: 0; flex-basis: 32%; }
+.overlay-ad-banner { flex-basis: 68%; }
+@media (max-width: 700px) { .overlay-ad-artwork { aspect-ratio: 20 / 13; } .overlay-ad-artwork img { aspect-ratio: 20 / 13; } .overlay-ad-banner { flex-basis: auto; } }
+@media (prefers-reduced-motion: reduce) { .overlay-ad-artwork video { display: none; } }

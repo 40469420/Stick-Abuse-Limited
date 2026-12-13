@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import overlayBanner from './assets/gamepad-overlay-ad-banner.gif'
+import { OverlayAdArtwork } from './OverlayAdArtwork'
 
 const RELEASES = 'https://github.com/40469420/Stick-Abuse-Limited/releases/latest'
 const API = 'https://api.github.com/repos/40469420/Stick-Abuse-Limited/releases/latest'
@@ -29,7 +29,7 @@ export function DownloadBanner() {
     <span>Get the latest Windows desktop app</span>
     </a>
     <a className="overlay-ad-banner" href={overlayDownload} aria-label="Download the latest Gamepad Overlay installer — OBS Controller Plugin">
-      <img src={overlayBanner} width="1081" height="323" alt="OBS Controller Plugin — Download Now" />
+      <OverlayAdArtwork />
     </a>
   </div>
 }
