@@ -194,32 +194,43 @@ input[type=checkbox], input[type=radio] { accent-color: var(--accent); width: 15
 @media (max-width: 1000px) { .preset-form { grid-template-columns: 1fr; } .comparison-curves { gap: 12px; } }
 @media (max-width: 650px) { .comparison-curves { grid-template-columns: 1fr; } .preset-grid { grid-template-columns: minmax(0, 1fr); } }
 
-.desktop-download-banner { flex: 1 1 480px; max-width: 650px; min-height: 78px; margin: 0 32px; padding: 16px 24px; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 7px; border: 1px solid var(--accent); border-radius: 12px; background: color-mix(in srgb, var(--accent) 13%, var(--bg)); color: var(--accent); text-align: center; text-decoration: none; transition: background .15s, transform .15s; }
-.desktop-download-banner strong { font-size: clamp(14px, 1.3vw, 21px); letter-spacing: .045em; }
-.desktop-download-banner > span { font-size: 12px; color: var(--text-2); }
-.desktop-download-banner:hover { background: color-mix(in srgb, var(--accent) 23%, var(--bg)); transform: translateY(-1px); }
-.desktop-download-banner:focus-visible { outline: 3px solid var(--accent); outline-offset: 4px; }
-@media (max-width: 1150px) { .topbar:has(.desktop-download-banner) { flex-wrap: wrap; gap: 16px; } .desktop-download-banner { order: 3; flex-basis: 100%; max-width: none; margin: 0; } }
 .profile-studio .note { overflow-wrap: anywhere; }
 .preset-preview { padding: 20px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--bg); }
 .preset-preview img { display: block; width: min(100%, 900px); height: auto; aspect-ratio: 5 / 3; margin: 16px auto; border-radius: 16px; }
 .preset-filters > input { flex: 1; min-width: 200px; }
 .comparison-changed td { background: color-mix(in srgb, var(--accent) 7%, transparent); }
 .website-downloads { display: flex; align-items: stretch; gap: 16px; flex: 1 1 700px; min-width: 0; max-width: 1000px; margin: 0 24px; }
-.website-downloads .desktop-download-banner { flex: 1 1 45%; max-width: none; min-width: 0; margin: 0; padding: 14px 18px; }
-.website-downloads .desktop-download-banner strong { font-size: clamp(13px, 1.1vw, 19px); }
 .overlay-ad-banner { flex: 1 1 55%; display: flex; align-items: center; min-width: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 12px; background: #12151b; transition: border-color .15s; }
 .overlay-ad-banner img { display: block; width: 100%; height: auto; }
 .overlay-ad-banner:hover { border-color: var(--accent); }
 .overlay-ad-banner:focus-visible { outline: 3px solid var(--accent); outline-offset: 4px; }
 @media (max-width: 1500px) { .topbar:has(.website-downloads) { flex-wrap: wrap; gap: 16px; } .website-downloads { order: 3; flex-basis: 100%; max-width: none; margin: 0; } }
-@media (max-width: 700px) { .website-downloads { flex-direction: column; } .website-downloads .desktop-download-banner { order: 0; } .overlay-ad-banner { flex-basis: auto; } }
 .overlay-ad-artwork { display: block; position: relative; width: 100%; aspect-ratio: 5; overflow: hidden; background: #0c0d11; }
 .overlay-ad-artwork picture { display: block; }
 .overlay-ad-artwork img, .overlay-ad-artwork video { width: 100%; height: 100%; object-fit: cover; }
 .overlay-ad-artwork video { position: absolute; inset: 0; opacity: 0; }
 .overlay-ad-artwork video.loaded { opacity: 1; }
-.website-downloads .desktop-download-banner { order: 0; flex-basis: 32%; }
-.overlay-ad-banner { flex-basis: 68%; }
 @media (max-width: 700px) { .overlay-ad-artwork { aspect-ratio: 20 / 13; } .overlay-ad-artwork img { aspect-ratio: 20 / 13; } .overlay-ad-banner { flex-basis: auto; } }
 @media (prefers-reduced-motion: reduce) { .overlay-ad-artwork video { display: none; } }
+
+.website-downloads { container-type: inline-size; }
+.desktop-download-banner {
+  position: relative; isolation: isolate; overflow: hidden; flex: 0 0 40%; min-width: 0;
+  display: flex; align-items: center; justify-content: center; gap: 1.2cqw;
+  min-height: 112px; padding: 12px; border: 1px solid #783040; border-radius: 12px;
+  background: radial-gradient(ellipse at 15% 80%, #64142680, transparent 65%), linear-gradient(115deg,#230e16,#100e14 80%);
+  color: white; text-decoration: none;
+}
+.desktop-download-banner::before { content: ''; position: absolute; inset: 0; z-index: -1; background: repeating-radial-gradient(circle at 19% 55%, transparent 0 16px, #fd526714 17px, transparent 18px); mask-image: linear-gradient(90deg,black,transparent 75%); }
+.desktop-download-banner img { width: 32%; max-width: 125px; filter: drop-shadow(0 4px 12px #ff003938); transform: rotate(-8deg); }
+.stick-promo { display: grid; justify-items: start; gap: 4px; }
+.stick-platform,.stick-cta { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.stick-platform { color: #ffc0ca; font: 650 clamp(9px,1cqw,12px)/1.2 'Segoe UI',sans-serif; text-transform: uppercase; letter-spacing: .07em; }
+.stick-promo strong { color: #fff; font: 750 clamp(22px,3.2cqw,40px)/1.1 'Segoe UI',sans-serif; letter-spacing: -.04em; }
+.stick-cta { margin-top: 4px; background: #c91439; color: #fff; border-radius: 24px; padding: 8px 13px; font: 650 clamp(11px,1.25cqw,15px)/1.2 'Segoe UI',sans-serif; }
+.desktop-download-banner:hover .stick-cta { background: #e11a42; }
+.desktop-download-banner:focus-visible { outline: 3px solid #ff8fa5; outline-offset: 3px; }
+@container (max-width: 650px) { .desktop-download-banner img { width: 22%; } .desktop-download-banner { padding: 8px; } .stick-cta { padding: 7px 9px; } }
+@container (max-width: 550px) { .desktop-download-banner { flex-basis: auto; gap: 14px; } .desktop-download-banner img { width: 28%; } }
+@media (min-width: 701px) and (max-width: 870px) { .website-downloads { flex-direction: column; } }
+@media (max-width: 700px) { .website-downloads { flex-direction: column; } .desktop-download-banner,.overlay-ad-banner { flex-basis: auto; } }
