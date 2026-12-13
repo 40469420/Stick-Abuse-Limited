@@ -206,14 +206,24 @@ input[type=checkbox], input[type=radio] { accent-color: var(--accent); width: 15
 .overlay-ad-banner:focus-visible { outline: 3px solid var(--accent); outline-offset: 4px; }
 @media (max-width: 1500px) { .topbar:has(.website-downloads) { flex-wrap: wrap; gap: 16px; } .website-downloads { order: 3; flex-basis: 100%; max-width: none; margin: 0; } }
 .overlay-ad-artwork { display: block; position: relative; width: 100%; aspect-ratio: 5; overflow: hidden; background: #0c0d11; }
-.overlay-ad-artwork picture { display: block; }
-.overlay-ad-artwork img, .overlay-ad-artwork video { width: 100%; height: 100%; object-fit: cover; }
+.overlay-ad-artwork picture { display: block; position: absolute; inset: 0; }
+.overlay-ad-artwork img, .overlay-ad-artwork video { width: 100%; height: 100%; object-fit: contain; }
 .overlay-ad-artwork video { position: absolute; inset: 0; opacity: 0; }
 .overlay-ad-artwork video.loaded { opacity: 1; }
 @media (max-width: 700px) { .overlay-ad-artwork { aspect-ratio: 20 / 13; } .overlay-ad-artwork img { aspect-ratio: 20 / 13; } .overlay-ad-banner { flex-basis: auto; } }
 @media (prefers-reduced-motion: reduce) { .overlay-ad-artwork video { display: none; } }
 
-.website-downloads { container-type: inline-size; }
+.website-downloads { container-type: inline-size; flex-wrap: wrap; }
+/* Let the artwork determine the row height, including while the video loads. */
+@container (min-width: 800px) {
+  .website-downloads .desktop-download-banner { contain: size; min-height: 0; padding-block: 4px; }
+  .website-downloads .desktop-download-banner img { width: 26%; max-height: 95%; object-fit: contain; }
+  .website-downloads .stick-promo { gap: 2px; }
+  .website-downloads .stick-cta { margin-top: 2px; padding-block: 6px; }
+}
+@container (width < 800px) {
+  .website-downloads .desktop-download-banner, .website-downloads .overlay-ad-banner { flex: 0 0 auto; width: 100%; }
+}
 .desktop-download-banner {
   position: relative; isolation: isolate; overflow: hidden; flex: 0 0 40%; min-width: 0;
   display: flex; align-items: center; justify-content: center; gap: 1.2cqw;
