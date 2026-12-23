@@ -7,7 +7,7 @@ function accepted(): boolean {
 }
 
 /** Mount controller controls only after explicit, locally remembered acceptance. */
-export function TermsGate({ children }: { children: ReactNode }): JSX.Element {
+export function TermsGate({ children, onBack }: { children: ReactNode; onBack?: () => void }): JSX.Element {
   const [allowed, setAllowed] = useState(accepted)
   const [checked, setChecked] = useState(false)
   const [error, setError] = useState('')
@@ -42,6 +42,7 @@ export function TermsGate({ children }: { children: ReactNode }): JSX.Element {
         </div>
         <footer><label className="terms-check"><input type="checkbox" checked={checked} onChange={e => setChecked(e.target.checked)} /> I have read and understand the risks and agree to these terms before using or modifying anything.</label>
           <div className="row wrap"><button className="btn primary" disabled={!checked} onClick={accept}>I understand and accept</button><span className="hint">{isWebVersion() ? 'Remembered in this browser for this website. Clearing site data shows this again.' : 'Remembered on this Windows user profile. Clearing app data shows this again.'}</span></div>
+          {onBack && <button className="btn ghost sm" onClick={onBack}>Back to Home</button>}
           {error && <p className="note bad" role="alert">{error}</p>}
         </footer>
       </div>

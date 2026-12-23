@@ -18,8 +18,13 @@ const groups: Array<{ label: string; items: Array<{ page: Page; label: string; i
   ] }
 ]
 
-export function Navigation({ page, onChange }: { page: Page; onChange: (page: Page) => void }): JSX.Element {
-  return <nav className="nav" aria-label="Main navigation">{groups.map(group => <div className="nav-group" key={group.label}>
+export function Navigation({ page, onChange, onHome }: { page: Page | 'home'; onChange: (page: Page) => void; onHome?: () => void }): JSX.Element {
+  return <nav className="nav" aria-label="Main navigation">
+    {onHome && <button className={`nav-item home-nav${page === 'home' ? ' active' : ''}`} aria-current={page === 'home' ? 'page' : undefined} onClick={onHome}>
+      <svg className="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 10 12 3l9 7v10a1 1 0 0 1-1 1h-5v-8H9v8H4a1 1 0 0 1-1-1Z"/></svg>
+      <span>Home</span>
+    </button>}
+    {groups.map(group => <div className="nav-group" key={group.label}>
     <h4>{group.label}</h4>
     {group.items.map(item => {
       const selected = item.page === page || (item.page === 'lab' && ['steam', 'marius'].includes(page))

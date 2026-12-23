@@ -1,7 +1,7 @@
 import { isWebVersion } from './api'
 import { DesktopRequired, WEB_DESKTOP_PAGES } from './DesktopRequired'
 import { DownloadBanner } from './DownloadBanner'
-import { Navigation } from './Navigation'
+import { Navigation, type Page } from './Navigation'
 import { ProfileStudio, type StudioTool } from './ProfileStudio'
 import { SettingsSearch, type SettingsDestination } from './SettingsSearch'
 import { useProfileHistory } from './useProfileHistory'
@@ -893,10 +893,53 @@ function StickCross({ lx, ly, rx, ry }: { lx: number; ly: number; rx: number; ry
 }
 
 export default function App(): JSX.Element {
-  return <>{!isWebVersion() && <><QuitWarning /><ApexWarning /><GameGuardWarning /></>}<TermsGate><AppContent /><ThemeSettings /></TermsGate></>
+  if (isWebVersion()) return <WebApp />
+  return <><QuitWarning /><ApexWarning /><GameGuardWarning /><TermsGate><AppContent /><ThemeSettings /></TermsGate></>
 }
 
-export function AppContent(): JSX.Element {
+type Destination = { page: Page; setting?: SettingsDestination }
+
+// Public visitors can browse the software without mounting the hardware editor.
+export function WebApp(): JSX.Element {
+  const [entry, setEntry] = useState<Destination | null>(() =>
+    window.location.hash.startsWith('#profile=') ? { page: 'profiles' } : null)
+  if (!entry) return <><Home open={setEntry} /><ThemeSettings /></>
+  return <TermsGate onBack={() => setEntry(null)}>
+    <AppContent entry={entry} /><ThemeSettings />
+  </TermsGate>
+}
+
+function Brand(): JSX.Element {
+  return <div className="brand">
+    <h1 className="app-brand"><span>Stick Abuse<small>Controller workspace</small></span><button className="app-brand-link" title="Open Stick Abuse on GitHub" aria-label="Open Stick Abuse on GitHub" onClick={() => void api().openExternal('https://github.com/40469420/Stick-Abuse-Limited')}><img className="app-brand-icon" src={appIcon} alt="" aria-hidden="true" /></button></h1>
+  </div>
+}
+
+function Home({open}: {open: (destination: Destination) => void}): JSX.Element {
+  return <div className="app home-shell">
+    <a className="skip-link" href="#workspace">Skip to software</a>
+    <aside className="sidebar">
+      <Brand />
+      <SettingsSearch navigate={setting => open({page: setting.page, setting})} />
+      <Navigation page="home" onHome={() => document.getElementById('workspace')?.scrollTo(0, 0)} onChange={page => open({page})} />
+    </aside>
+    <main className="main home-main" id="workspace" tabIndex={-1}>
+      <div className="home-inner">
+        <header className="home-heading">
+          <h2>Home</h2>
+          <button className="btn primary" onClick={() => open({page: 'sticks'})}>
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M3 7h18M3 17h18M8 4v6M16 14v6"/></svg>
+            Open tuning
+          </button>
+        </header>
+        <DownloadBanner />
+      </div>
+    </main>
+  </div>
+}
+
+export function AppContent({entry}: {entry?: Destination} = {}): JSX.Element {
+  const [showHome, setShowHome] = useState(false)
   const [candidates, setCandidates] = useState<Candidate[]>([])
   const [connPath, setConnPath] = useState<string | null>(null)
   // Idle receivers (all-zero frames) are hidden; the open handle and
@@ -922,7 +965,7 @@ export function AppContent(): JSX.Element {
   const [blob, setBlob] = useState<Uint8Array | null>(null)
   const currentBlob = useRef(blob); currentBlob.current = blob
   const [dirty, setDirty] = useState(false)
-  const [studioTool, setStudioTool] = useState<StudioTool | null>(null)
+  const [studioTool, setStudioTool] = useState<StudioTool | null>(entry?.page === 'profiles' ? 'presets' : null)
   const [searchTarget, setSearchTarget] = useState<{id:string} | null>(null)
   const studioDevice = useRef('')
   const editLabel = useRef('Edit controller settings')
@@ -955,7 +998,7 @@ export function AppContent(): JSX.Element {
   const [virtualSaving,setVirtualSaving] = useState(false)
   const [tuningSection, setTuningSection] = useState<'sticks' | 'triggers' | 'device' | 'gyro'>('sticks')
   const [calibrationView, setCalibrationView] = useState<'guided' | 'center'>('guided')
-  const [tab, setTab] = useState<'sticks' | 'rc' | 'bindings' | 'macros' | 'profiles' | 'lab' | 'steam' | 'calibrate' | 'firmware' | 'marius' | 'simulated'>('sticks')
+  const [tab, setTab] = useState<Page>(entry?.page ?? 'sticks')
   useEffect(() => { setTuningSection('sticks') }, [model?.id])
   useEffect(()=>{let alive=true;void api().virtualStatus().then(s=>{if(alive)setVirtualStatus(s)}).catch(()=>undefined);const off=api().on('virtual:status',s=>{if(alive)setVirtualStatus(s as VirtualStatus)});return()=>{alive=false;off()}},[])
   useEffect(() => { setPcMacros(false) }, [model?.id])
@@ -1298,6 +1341,7 @@ export function AppContent(): JSX.Element {
   function navigateSetting(destination: SettingsDestination): void {
     setTab(destination.page); if (destination.tuning) setTuningSection(destination.tuning); if (destination.calibration) setCalibrationView(destination.calibration); setStudioTool(destination.tool ?? null); setSearchTarget({id:destination.id})
   }
+  useEffect(() => { if (entry?.setting) navigateSetting(entry.setting) }, [entry])
   useEffect(() => {
     if (!searchTarget) return
     const target = document.getElementById('setting-' + searchTarget.id)
@@ -1307,6 +1351,7 @@ export function AppContent(): JSX.Element {
     return () => clearTimeout(timer)
   }, [searchTarget, tab, tuningSection, calibrationView, studioTool, loadId])
   useEffect(() => {
+    if (showHome) return
     const listener = (event: KeyboardEvent): void => {
       const target = event.target as HTMLElement
       if (target.closest('input,textarea,select,[contenteditable=true]') || document.querySelector('dialog[open]') || !(event.ctrlKey || event.metaKey) || event.altKey) return
@@ -1315,7 +1360,7 @@ export function AppContent(): JSX.Element {
       if (index !== null && index !== undefined) { event.preventDefault(); void restoreStudio(index, undo ? 'undo' : 'redo') }
     }
     window.addEventListener('keydown', listener); return () => window.removeEventListener('keydown', listener)
-  }, [blob, busy, pureRecoveryRunning, virtualStatus?.active, which, spline, connected, model?.id])
+  }, [showHome, blob, busy, pureRecoveryRunning, virtualStatus?.active, which, spline, connected, model?.id])
 
   /** Mutate a virtual (Steam-only) stick — no blob, no pad, just rerender. */
   const editVirtual = (fn: () => void): void => {
@@ -1428,16 +1473,25 @@ export function AppContent(): JSX.Element {
 
   if(leadjoyPath) return <LeadJoyPanel path={leadjoyPath} onBack={()=>setLeadjoyPath(null)} />
 
+  function openPage(page: Page): void {
+    setTab(page)
+    if (page === 'profiles') setStudioTool('presets')
+  }
+  // Keep the connected session and pending profile edits when returning Home.
+  if (showHome) return <Home open={({page, setting}) => {
+    setShowHome(false)
+    if (setting) navigateSetting(setting)
+    else openPage(page)
+  }} />
+
   return (
     <div className="app" onClickCapture={event => { const button = (event.target as HTMLElement).closest('button'); if (button) editLabel.current = button.textContent?.trim().slice(0, 100) || 'Edit controller settings' }} onChangeCapture={event => { const target = event.target as HTMLElement; const field = target.getAttribute('aria-label') || target.closest('label')?.textContent || target.closest('.slider-field')?.querySelector('.label')?.textContent; const section = target.closest('.card')?.querySelector('h3')?.textContent; editLabel.current = [section, field].filter(Boolean).join(' · ').slice(0, 120) || 'Edit controller settings' }}>
       <a className="skip-link" href="#workspace">Skip to workspace</a>
       {virtualToast && <div className="app-toast" role="status" aria-live="polite"><span>Simulated controller must be turned ON</span><button aria-label="Dismiss notification" onClick={() => setVirtualToast(false)}>×</button></div>}
       <aside className="sidebar">
-        <div className="brand">
-          <h1 className="app-brand"><span>Stick Abuse<small>Controller workspace</small></span><button className="app-brand-link" title="Open Stick Abuse on GitHub" aria-label="Open Stick Abuse on GitHub" onClick={() => void api().openExternal('https://github.com/40469420/Stick-Abuse-Limited')}><img className="app-brand-icon" src={appIcon} alt="" aria-hidden="true" /></button></h1>
-        </div>
+        <Brand />
         <SettingsSearch navigate={navigateSetting} />
-        <Navigation page={tab} onChange={page=>{setTab(page);if(page==='profiles')setStudioTool('presets')}} />
+        <Navigation page={tab} onChange={openPage} onHome={isWebVersion() ? () => setShowHome(true) : undefined} />
         <details className="device-panel" open={!connected}>
           <summary><span className={`dot ${connected ? 'good' : ''}`} /><span>{connected ? model?.marketingName ?? 'Controller connected' : 'Connect a controller'}</span><span className="device-chevron">⌄</span></summary>
           <div className="stack device-panel-body" style={{ gap: 10 }}>
@@ -1536,7 +1590,6 @@ export function AppContent(): JSX.Element {
             <h2>{PAGE_INFO[tab][0]}</h2>
             <span className="sub">{PAGE_INFO[tab][1]}</span>
           </div>
-          {isWebVersion() && <DownloadBanner />}
           <span className={`connection-pill${connected ? ' connected' : ''}`}><span className={`dot ${connected ? 'good' : ''}`} />{connected ? model?.marketingName ?? 'Connected' : 'No controller connected'}</span>
         </header>
           {modelId !== 'Apex5' && !['center', 'calibrate', 'firmware', 'marius', 'steam', 'profiles', 'simulated'].includes(tab) && !(isWebVersion() && WEB_DESKTOP_PAGES.has(tab)) && !(tab === 'macros' && pcMacros) && <div className="profile-toolbar">
