@@ -916,6 +916,13 @@ function Brand(): JSX.Element {
 }
 
 function Home({open}: {open: (destination: Destination) => void}): JSX.Element {
+  const [playing, setPlaying] = useState(() => !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)
+  useEffect(() => {
+    const motion = window.matchMedia('(prefers-reduced-motion: reduce)')
+    const update = (): void => setPlaying(!motion.matches)
+    motion.addEventListener('change', update)
+    return () => motion.removeEventListener('change', update)
+  }, [])
   return <div className="app home-shell">
     <a className="skip-link" href="#workspace">Skip to software</a>
     <aside className="sidebar">
@@ -927,12 +934,18 @@ function Home({open}: {open: (destination: Destination) => void}): JSX.Element {
       <div className="home-inner">
         <header className="home-heading">
           <h2>Home</h2>
+          <button className="btn ghost banner-toggle" onClick={() => setPlaying(value => !value)}
+            title={playing ? 'Pause banners' : 'Play banners'} aria-label={playing ? 'Pause banners' : 'Play banners'}>
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+              <path d={playing ? 'M3 2h3.5v12H3zM9.5 2H13v12H9.5z' : 'M3 1.5 14 8 3 14.5z'} />
+            </svg>
+          </button>
           <button className="btn primary" onClick={() => open({page: 'sticks'})}>
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M3 7h18M3 17h18M8 4v6M16 14v6"/></svg>
             Open tuning
           </button>
         </header>
-        <DownloadBanner />
+        <DownloadBanner playing={playing} />
       </div>
     </main>
   </div>

@@ -37,7 +37,13 @@ try{
  component(tree,'Navigation').props.onHome()
  const home=render()
  assert.equal(home.type.name,'Home')
+ const appSlots=slots;slots=[];index=0
  const landing=home.type(home.props)
+ assert.equal(component(landing,'DownloadBanner').props.playing,true)
+ nodes(landing).find(node=>node.props?.['aria-label']==='Pause banners').props.onClick()
+ index=0
+ assert.equal(component(home.type(home.props),'DownloadBanner').props.playing,false)
+ slots=appSlots
  assert(component(landing,'DownloadBanner'))
  assert.equal(component(landing,'Navigation').props.page,'home')
  assert(!button(landing,'Connect controller'))
