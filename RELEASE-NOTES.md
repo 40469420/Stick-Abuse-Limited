@@ -1,7 +1,11 @@
 (Took out everything above 12bit as it was placebo and clamped to 12bit regardless.)
 
-- Desktop and web now open on Home with the same navigation, tuning layout and profile tools.
-- The compact curve editor shows the response between control points and includes the Machixo preset.
-- Live inputs, before-and-after comparisons and change history make it easier to review edits before writing a profile.
-- Updated PureRaw handling, simulated controller controls and PC macros on Windows.
-- Windows USB scans now run separately from the app. Overlapping scans are blocked and failed scans can be retried.
+## Firmware coming soon
+
+I’m working on my own take on RC Filtering, similar to the Marius Expander. The goal is to bring it back without adding jitter or noise and keep it within game rules. I’m aiming for next week, but the timing could change.
+
+## For now
+
+- Updated the UI across desktop and web.
+- Removed placebo options that appeared across all controllers. The stick bit-depth selector now shows only the supported 8–12 bit range.
+- Rechecked the math by hand and corrected the stick resolution calculations.

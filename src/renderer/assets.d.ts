@@ -14,3 +14,8 @@ declare module '*.mp4' {
   const source: string
   export default source
 }
+
+declare module '*.md?raw' {
+  const text: string
+  export default text
+}

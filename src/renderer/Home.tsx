@@ -2,12 +2,13 @@ import { DownloadBanner } from './DownloadBanner'
 import { SignalArt } from './SignalArt'
 import { tuningPages, type TuningPage } from './TuningOverview'
 
-export function Home({ device, firmware, profile, open, presets }: {
+export function Home({ device, firmware, profile, open, presets, showChanges }: {
   device?: string
   firmware?: string
   profile?: number
   open: (page:TuningPage)=>void
   presets: ()=>void
+  showChanges: () => void
 }) {
   const actions = [
     ['curves','Response curves','Edit the five stored points for each stick.'],
@@ -20,7 +21,10 @@ export function Home({ device, firmware, profile, open, presets }: {
       <span className="tune-kicker">{device?'Connected controller':'Stick Abuse'}</span>
       <h3>{device || 'Controller studio'}</h3>
       <p>{device ? [firmware && 'Firmware '+firmware, profile && 'Active profile P'+profile].filter(Boolean).join('   ·   ') || 'Connected' : 'Connect a controller to tune your sticks or browse saved presets.'}</p>
-      <button className="btn primary" onClick={()=>open('overview')}>{device?'Open tuning':'Set up controller'} ↗</button>
+      <div className="home-buttons">
+        <button className="btn primary" onClick={()=>open('overview')}>{device?'Open tuning':'Set up controller'} ↗</button>
+        <button type="button" className="btn ghost" aria-haspopup="dialog" onClick={showChanges}>What’s new</button>
+      </div>
     </section>
     <div className="home-actions">
       {actions.map(([id,title,copy])=><button key={id} className="card" onClick={id==='profiles'?presets:()=>open(id)} disabled={!device&&id!=='profiles'}>

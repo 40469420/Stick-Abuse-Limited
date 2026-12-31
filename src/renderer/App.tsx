@@ -5,6 +5,7 @@ import { isWebVersion } from './api'
 import { DesktopRequired, WEB_DESKTOP_PAGES } from './DesktopRequired'
 import { SignalArt, ToolIcon } from './SignalArt'
 import { Home } from './Home'
+import { WhatsNew, shouldShowChanges, rememberVersion } from './WhatsNew'
 import { Navigation, type Page } from './Navigation'
 import { ProfileStudio, type StudioTool } from './ProfileStudio'
 import { SettingsSearch, type SettingsDestination } from './SettingsSearch'
@@ -911,6 +912,8 @@ export default function App(): JSX.Element {
 }
 
 export function AppContent(): JSX.Element {
+  const [showChanges, setShowChanges] = useState(shouldShowChanges)
+  useEffect(rememberVersion, [])
   const [candidates, setCandidates] = useState<Candidate[]>([])
   const [scanning, setScanning] = useState(false)
   const [scanError, setScanError] = useState<string | null>(null)
@@ -1481,6 +1484,7 @@ export function AppContent(): JSX.Element {
       onLostPointerCapture={() => { workspace.gesture.current=null }}
       onClickCapture={event => { const button = (event.target as HTMLElement).closest('button'); if (button) editLabel.current = button.textContent?.trim().slice(0, 100) || 'Edit controller settings' }} onChangeCapture={event => { const target = event.target as HTMLElement; const field = target.getAttribute('aria-label') || target.closest('label')?.textContent || target.closest('.slider-field')?.querySelector('.label')?.textContent; const section = target.closest('.card')?.querySelector('h3')?.textContent; editLabel.current = [section, field].filter(Boolean).join(' · ').slice(0, 120) || 'Edit controller settings' }}>
       <a className="skip-link" href="#workspace">Skip to workspace</a>
+      {showChanges && <WhatsNew dismiss={() => setShowChanges(false)} />}
       {virtualToast && <div className="app-toast" role="status" aria-live="polite"><span>Simulated controller must be turned ON</span><button style={{fontSize:13}} onClick={()=>{setVirtualToast(false);setStudioTool(null);setTab('simulated')}}>Setup</button><button aria-label="Dismiss notification" onClick={() => setVirtualToast(false)}>×</button></div>}
       <aside id="studio-navigation" className="sidebar">
         <div className="brand">
@@ -1743,7 +1747,7 @@ export function AppContent(): JSX.Element {
               </div>
             </div>
           )}
-          {tab==='home' && <Home device={connected ? model?.marketingName : undefined}
+          {tab==='home' && <Home showChanges={() => setShowChanges(true)} device={connected ? model?.marketingName : undefined}
             firmware={info?.firmware} profile={info?.currentProfile}
             open={page=>{setTab('sticks');openTuning(page)}}
             presets={()=>{setTab('profiles');setStudioTool('presets');document.getElementById?.('workspace')?.scrollTo?.(0,0)}}/>}

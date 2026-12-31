@@ -194,3 +194,31 @@
  .home-actions svg {grid-row:span 2;margin-top:4px}
  .home-mast .signal-art {opacity:.35}
 }
+
+/* Home and the post-update release notes share the active workspace theme. */
+.home-buttons { display:flex; flex-wrap:wrap; gap:10px; margin-top:22px }
+.home-mast .home-buttons .btn { margin-top:0 }
+.app .release-dialog {
+  margin:auto; padding:0; width:min(540px,calc(100% - 28px)); max-height:88dvh;
+  color:var(--text); background:var(--bg-1); border:1px solid var(--line);
+  border-radius:18px; box-shadow:0 28px 90px #0008; overflow:hidden
+}
+.app .release-dialog[open] { display:flex; flex-direction:column }
+.release-dialog::backdrop { background:rgb(5 7 13 / 68%); backdrop-filter:blur(5px) }
+.release-dialog header {
+  position:relative; isolation:isolate; overflow:hidden; flex:none;
+  padding:23px 58px 22px 24px; background:linear-gradient(115deg,var(--glass),var(--bg-1));
+  border-bottom:1px solid var(--line)
+}
+.release-dialog .signal-art { width:52%; height:100%; opacity:.32 }
+.release-dialog h2 { margin:5px 0 0; font-size:clamp(20px,4vw,26px); line-height:1.2; letter-spacing:-.04em }
+.release-dialog header .btn { position:absolute; right:14px; top:14px; font-size:21px; line-height:1; width:34px; height:34px; padding:0 }
+.release-copy { overflow:auto; overscroll-behavior:contain; padding:20px 24px; font-size:13px; line-height:1.5; color:var(--text-2) }
+.release-copy p { margin:0 }
+.release-copy p:first-child { padding:12px 14px; background:var(--glass); border-left:3px solid var(--accent); border-radius:3px 9px 9px 3px; color:var(--text) }
+.release-copy ul { display:grid; gap:8px; margin:0; padding:0 0 0 16px }
+.release-copy li { padding-left:4px }
+.release-copy li::marker { color:var(--accent) }
+.release-copy h3 { color:var(--text); font-size:15px; margin:18px 0 6px }
+.release-dialog footer { display:flex; flex:none; align-items:center; justify-content:space-between; padding:14px 24px; border-top:1px solid var(--line); font-size:12px; color:var(--text-2) }
+.release-dialog footer .btn { min-width:94px }
