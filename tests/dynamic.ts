@@ -11,6 +11,11 @@ function check(name: string, cond: boolean): void {
   }
 }
 
+const machixo = AIM_CURVES.machixo.pts
+check('Machixo input/output percentages',JSON.stringify(machixo.map(p=>[Math.round(p.x*100/255),Math.round(p.y*100/255)]))===JSON.stringify([[0,0],[8,6],[32,24],[52,39],[72,54],[92,69],[100,94]]))
+const stored = resampleCurve(machixo)
+check('Machixo five-slot fit retains the 94% endpoint',stored.length===5 && stored[4].y===240)
+check('Machixo never reverses on the controller grid', stored.every((p,i)=>!i || p.y>stored[i-1].y))
 const dyn = AIM_CURVES.dynamic
 check('dynamic exists', !!dyn && dyn.label === 'Dynamic (CoD)')
 const zam = AIM_CURVES.zamilitox

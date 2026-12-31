@@ -1,9 +1,27 @@
+import { describeRawResolution } from './sticklab'
+import { fit, validPoints } from './curve-editor'
 import { MODELS } from './models'
 import { parseProfile, serializeProfile, stick, trigger, fun, LINEAR_CURVE, button, macro } from './profile'
 import type { VirtualConfig } from './virtual-controller'
 
 export type Point = { x: number; y: number }
-export interface StudioSnapshot { bytes: number[]; designs: Point[][]; spline: boolean; pcMacros: VirtualConfig | null }
+export interface StudioSnapshot { bytes: number[]; designs: Point[][]; spline: boolean; smoothing?: boolean[]; pcMacros: VirtualConfig | null }
+export interface CurveData { designs: Point[][]; smoothing?: boolean[] }
+export function restoreCurves(target: StudioSnapshot, data?: CurveData | null) {
+  target.smoothing = [false,false]
+  if (!Array.isArray(data?.designs)) return
+  for (let i=0;i<2;i++){
+    const points=data.designs[i]
+    if (!validPoints(points)) continue
+    const smooth=data.smoothing?.[i]===true
+    const matches=(candidate:Point[])=>candidate.length===5 && candidate.every((p,j)=>
+      p.x===target.designs[i][j].x && p.y===target.designs[i][j].y)
+    if ((!smooth && matches(points)) || matches(fit(points,smooth))){
+      target.designs[i]=points.map(({x,y})=>({x,y}))
+      target.smoothing[i]=smooth
+    }
+  }
+}
 export interface HistoryPoint { label: string; at: number; parent: number | null; snapshot: StudioSnapshot }
 export const cloneSnapshot = (snapshot: StudioSnapshot): StudioSnapshot => JSON.parse(JSON.stringify(snapshot))
 export const sameBytes = (a: ArrayLike<number>, b: ArrayLike<number>): boolean => a.length === b.length && Array.from(a).every((value, i) => value === b[i])
@@ -20,13 +38,27 @@ export class ProfileHistory {
   get current(): StudioSnapshot { return cloneSnapshot(this.points[this.cursor].snapshot) }
   get undoTarget(): number | null { return this.points[this.cursor]?.parent ?? null }
   get redoTarget(): number | null { return this.redoPoints.at(-1) ?? null }
-  record(snapshot: StudioSnapshot, label: string): boolean {
+  private lastGesture: object|null = null
+  record(snapshot: StudioSnapshot, label: string, gesture: object|null=null): boolean {
     if (this.cursor >= 0 && JSON.stringify(snapshot) === JSON.stringify(this.points[this.cursor].snapshot)) return false
+    if(gesture && this.lastGesture===gesture && this.cursor===this.points.length-1 && this.cursor>0){
+      const current=this.points[this.cursor]
+      current.snapshot=cloneSnapshot(snapshot)
+      current.at=Date.now()
+      return true
+    }
+    this.lastGesture=gesture
+    if(this.points.length>=250){
+      this.points.shift()
+      for(const point of this.points) if(point.parent!==null) point.parent=point.parent>0?point.parent-1:null
+      this.cursor--
+    }
     this.points.push({ label: label.slice(0, 120), at: Date.now(), parent: this.cursor < 0 ? null : this.cursor, snapshot: cloneSnapshot(snapshot) })
     this.cursor = this.points.length - 1; this.redoPoints = []; return true
   }
   move(index: number, direction: 'undo' | 'redo' | 'jump' = 'jump'): StudioSnapshot {
     if (!Number.isInteger(index) || !this.points[index]) throw Error('That history point is unavailable.')
+    this.lastGesture=null
     if (direction === 'undo') this.redoPoints.push(this.cursor)
     else if (direction === 'redo') this.redoPoints.pop()
     else this.redoPoints = []
@@ -34,17 +66,18 @@ export class ProfileHistory {
   }
 }
 
-export interface ProfileCard { format: 'stick-abuse-profile'; version: 1; id: string; name: string; description: string; model: string; createdAt: string; bytes: number[] }
+export interface ProfileCard { curves?: CurveData; format: 'stick-abuse-profile'; version: 1; id: string; name: string; description: string; model: string; createdAt: string; bytes: number[] }
 export const PRESETS_KEY = 'sal.profile-presets.v1'
 export function validateCard(value: unknown): ProfileCard {
   const card = value as ProfileCard
   const model = MODELS.find(model => model.id === card?.model && model.support === 'full' && model.profileLength > 0)
   if (!card || card.format !== 'stick-abuse-profile' || card.version !== 1 || !model || typeof card.name !== 'string' || !card.name.trim() || card.name.length > 80 || typeof card.description !== 'string' || card.description.length > 500 || typeof card.id !== 'string' || card.id.length > 100 || typeof card.createdAt !== 'string' || !Number.isFinite(Date.parse(card.createdAt)) || !Array.isArray(card.bytes) || card.bytes.length !== model.profileLength || !card.bytes.every(byte => Number.isInteger(byte) && byte >= 0 && byte <= 255)) throw Error('Invalid profile card or unsupported controller layout.')
-  parseProfile(Uint8Array.from(card.bytes), card.model)
-  return { format: card.format, version: 1, id: card.id, name: card.name.trim(), description: card.description, model: card.model, createdAt: card.createdAt, bytes: [...card.bytes] }
+  const snapshot=initialSnapshot(Uint8Array.from(card.bytes),card.model)
+  restoreCurves(snapshot,card.curves)
+  return { format: card.format, version: 1, id: card.id, name: card.name.trim(), description: card.description, model: card.model, createdAt: card.createdAt, bytes: [...card.bytes], ...(card.curves ? {curves:{designs:snapshot.designs,smoothing:snapshot.smoothing}} : {}) }
 }
-export function createCard(bytes: Uint8Array, model: string, name: string, description: string): ProfileCard {
-  return validateCard({ format: 'stick-abuse-profile', version: 1, id: crypto.randomUUID(), name, description, model, createdAt: new Date().toISOString(), bytes: Array.from(bytes) })
+export function createCard(bytes: Uint8Array, model: string, name: string, description: string, curves?: CurveData): ProfileCard {
+  return validateCard({ format: 'stick-abuse-profile', version: 1, id: crypto.randomUUID(), name, description, model, curves, createdAt: new Date().toISOString(), bytes: Array.from(bytes) })
 }
 export function parseCard(text: string): ProfileCard {
   if (text.length > 100000) throw Error('Profile card is too large.')
@@ -66,12 +99,12 @@ export function profileFields(bytes: ArrayLike<number>, model: string): Record<s
     const name = index ? 'Right stick' : 'Left stick', range = stick.deadzone(packet)
     fields[`${name} input range`] = `${range.begin / 10}% – ${range.end / 10}%`
     fields[`${name} output range`] = `${range.beginAnti / 10}% – ${range.endAnti / 10}%`
-    fields[`${name} processing`] = stick.enabled(packet) ? stick.squareGate(packet) ? 'Square' : 'Round' : 'PureRaw'
+    fields[`${name} processing`] = stick.enabled(packet) ? stick.squareGate(packet) ? 'Square' : 'Round' : 'Legacy bypass request'
     fields[`${name} curve`] = stick.curve(packet).map(point => `${point.x}/${point.y}`).join(' · ')
   }
   p.triggers.forEach((packet, index) => { const range = trigger.deadzone(packet); fields[`${index ? 'Right' : 'Left'} trigger range`] = `${range.begin / 10}% – ${range.end / 10}%`; fields[`${index ? 'Right' : 'Left'} trigger output`] = `${range.beginAnti / 10}% – ${range.endAnti / 10}%` })
   fields['Polling gear'] = String(fun.extend.reportRateGear(p.funData))
-  fields['Stick resolution'] = `${fun.extend.stickResolutionBits(p.funData)} bits`
+  fields['Stick resolution'] = describeRawResolution(fun.extend.stickResolution(p.funData)).label
   p.buttons.forEach((packet, i) => { fields[`Button ${i + 1} outputs`] = button.mapValues(packet).join(' + ') })
   p.functionKeys.forEach((packet, i) => { fields[`Extra button ${i + 1} macro`] = macro.macroEnabled(packet) ? 'Enabled' : 'Disabled' })
   return fields

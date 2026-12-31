@@ -6,7 +6,7 @@ const {ProfileStudio,profileLink,cardFromHash,searchSettings,useProfileHistory}=
 let state=[],index=0
 const originals={storage:globalThis.localStorage,window:globalThis.window,navigator:Object.getOwnPropertyDescriptor(globalThis,'navigator')}
 const stored=new Map();let copied='',applied=null
-const storage={getItem:key=>stored.get(key)??null,setItem:(key,value)=>stored.set(key,value)}
+const storage={removeItem:key=>stored.delete(key),getItem:key=>stored.get(key)??null,setItem:(key,value)=>stored.set(key,value)}
 globalThis.localStorage=storage;globalThis.window={location:{hash:''},confirm:()=>true}
 Object.defineProperty(globalThis,'navigator',{configurable:true,value:{clipboard:{writeText:async text=>{copied=text}}}})
 globalThis.__studio={state(initial){const i=index++;if(!(i in state))state[i]=typeof initial==='function'?initial():initial;return[state[i],value=>{state[i]=typeof value==='function'?value(state[i]):value}]},ref(value){const i=index++;return state[i]??(state[i]={current:value})}}
@@ -39,5 +39,19 @@ try{
  hook.loaded(bytes,'G7ProCE','pad-a',2);assert.equal(hook.active.current.history.points.length,1)
  hook.loaded(changed,'G7ProCE','pad-a',1);assert.equal(hook.active.current.history.points.length,2,'switching profiles retains that slot’s timeline')
  const restored=hook.move(0,'undo');assert.deepEqual(restored.bytes,Array.from(bytes));assert(hook.dirty(restored.bytes),'undo after a verified write is dirty against the new baseline')
+ hook.loaded(bytes,'G7ProCE','pad-x',1)
+ hook.gesture.current={}
+ const draft=bytes.slice()
+ for(let i=1;i<=50;i++){draft[100]=i;hook.record(draft,'Move slider')}
+ hook.gesture.current=null
+ assert.equal(hook.active.current.history.points.length,2,'One drag creates one undo step')
+ assert.equal(hook.active.current.history.current.bytes[100],50)
+ state=[]; hook=renderHook()
+ hook.loaded(bytes,'G7ProCE','pad-y',1);assert.equal(hook.recovery.current,null)
+ hook.loaded(bytes,'G7ProCE','pad-x',2);assert.equal(hook.recovery.current,null)
+ hook.loaded(changed,'G7ProCE','pad-x',1);assert.equal(hook.recovery.current,null)
+ hook.loaded(bytes,'G7ProCE','pad-x',1);assert.deepEqual(hook.recovery.current.snapshot.bytes,Array.from(draft))
+ hook.dismiss();hook.record(draft,'Recover');hook.saved(draft)
+ state=[];hook=renderHook();hook.loaded(bytes,'G7ProCE','pad-x',1);assert.equal(hook.recovery.current,null)
  console.log('Profile tools UI: user-named presets, rename, exact staged loads, Unicode share links, reviewed imports, search destinations, scoped history and verified-write baselines passed.')
 }finally{globalThis.localStorage=originals.storage;globalThis.window=originals.window;if(originals.navigator)Object.defineProperty(globalThis,'navigator',originals.navigator);else delete globalThis.navigator;delete globalThis.__studio}

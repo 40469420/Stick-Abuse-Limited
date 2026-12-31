@@ -30,7 +30,6 @@ export function RcFilters({ fd, edit, busy, dirty, connected, slot, firmware, by
     const off = api().on('rc:resetStatus', (s) => setReset(s as unknown as import('../main/rc-reset').RcResetStatus))
     return () => { mounted = false; off() }
   }, [])
-  const [acknowledged, setAcknowledged] = useState(false)
   const [message, setMessage] = useState('')
   const [baseline, setBaseline] = useState<Capture | null>(null)
   const [comparison, setComparison] = useState<Capture | null>(null)
@@ -58,7 +57,6 @@ export function RcFilters({ fd, edit, busy, dirty, connected, slot, firmware, by
   }, [busy, dirty, connected, wires[0], wires[1], xinputSlot])
 
   async function capture(target: 'baseline' | 'comparison'): Promise<void> {
-    if (!acknowledged) return
     const token = ++generation.current
     const expected = Uint8Array.from(bytes)
     setRunning(true)
@@ -94,17 +92,7 @@ export function RcFilters({ fd, edit, busy, dirty, connected, slot, firmware, by
   }
 
   return <div className="stack" style={{ gap: 16 }}>
-    <section className="rc-disclaimer" aria-labelledby="rc-disclaimer-title">
-      <h2 id="rc-disclaimer-title">DISCLAIMER</h2>
-      <p>Controller may need downgraded or custom firmware, I cannot repackage, re-release, or claim that I may or may not have a custom firmware somewhere obtainable. But you may search and you may find something. Regardless I cannot help you here. If you do not know what you're doing stay outta this section.</p>
-      <p>Apex officially prohibits jitter aim or RC filters used to exploit aim assist or negate recoil, and says detected offenders will be banned. No RC-specific permission from Call of Duty has been verified. Do not assume it is allowed. RC filtering may violate game rules and put your account at risk. This is your only warning.</p>
-      <div className="row wrap" style={{ gap: 8, marginBottom: 14 }}>
-        <button className="btn sm ghost" onClick={() => void api().openExternal('https://store.steampowered.com/news/posts/?appids=1172470&enddate=1785253671&feed=steam_community_announcements')}>Apex policy</button>
-        <button className="btn sm ghost" onClick={() => void api().openExternal('https://support.activision.com/au/en/articles/call-of-duty-security-and-enforcement-policy')}>Call of Duty policy</button>
-      </div>
-      <button className="btn rc-acknowledge" disabled={acknowledged} onClick={() => setAcknowledged(true)}>{acknowledged ? 'Acknowledged' : 'I understand Machi'}</button>
-    </section>
-    <fieldset disabled={!acknowledged} className={`rc-controls${acknowledged ? '' : ' rc-controls-locked'}`} aria-label="RC filter controls">
+    <fieldset className="rc-controls" aria-label="RC filter controls">
     <div className="stack" style={{ gap: 16 }}>
     <div className="card">
       <h3>Background protection</h3>

@@ -68,10 +68,11 @@ export async function probeLiveness(path: string, windowMs = 600): Promise<boole
 }
 
 /** All vendor interfaces, each tagged with a liveness probe result. */
-export async function discoverLive(): Promise<Array<Candidate & { live: boolean | null }>> {
+export async function discoverLive(activePath: string | null = null): Promise<Array<Candidate & { live: boolean | null }>> {
   const cands = discover()
   const lives = await Promise.all(
-    cands.map((c) => c.productId === FLY_PID_APEX5 ? Promise.resolve(null) : probeLiveness(c.path).catch(() => null as boolean | null))
+    // Liveness only disambiguates multiple interfaces. Never open the active handle twice.
+    cands.map((c) => cands.length === 1 || c.path === activePath || c.productId === FLY_PID_APEX5 ? Promise.resolve(null) : probeLiveness(c.path).catch(() => null as boolean | null))
   )
   return cands.map((c, i) => ({ ...c, live: lives[i] }))
 }

@@ -60,6 +60,7 @@ export class VirtualControllerService {
     return host
   }
   async check(): Promise<VirtualStatus> {
+    if (this.stopTask) await this.stopTask
     if (this.child || this.state.installing) return this.status
     try {
       await new Promise<void>((resolve,reject) => {
@@ -106,7 +107,11 @@ export class VirtualControllerService {
         let at:number;while((at=buffer.indexOf('\n'))>=0){const line=buffer.slice(0,at);buffer=buffer.slice(at+1);try{const event=JSON.parse(line)
           if(event.error){this.state.message=String(event.error);this.emit();if(!ready){clearTimeout(timeout);reject(Error(event.error))}}
           if(event.ready&&!ready&&this.child===child){ready=true;clearTimeout(timeout);this.state.active=true;this.state.message='Simulated controller active. Keep Stick Abuse running.';this.timer=setInterval(()=>this.tick(),2);this.tick();this.emit();resolve(this.status)}
-          if(typeof event.reports==='number'){this.state.reports=event.reports;this.state.submitUs=event.submitUs;this.emit()}
+          if (this.state.active && Number.isSafeInteger(event.reports) && event.reports >= 0 && Number.isFinite(event.submitUs) && event.submitUs >= 0) {
+            const valid = (p: Record<string, number>) => p && ['lx','ly','rx','ry','lt','rt','buttons'].every(k =>
+              Number.isInteger(p[k]) && (k === 'buttons' ? p[k]>=0 && p[k]<=65535 : k==='lt' || k==='rt' ? p[k]>=0 && p[k]<=255 : p[k]>=-32768 && p[k]<=32767))
+            this.state.sample = valid(event.physical) && valid(event.output) ? {physical:event.physical, output:event.output} : undefined
+            this.state.reports=event.reports;this.state.submitUs=event.submitUs;this.emit()}
         }catch{/* Ignore incomplete diagnostic lines. */}}
       })
       child.on('close',code=>{clearTimeout(timeout);if(this.child===child){if(code!==0)this.releaseAfterFailure();this.child=null;if(this.state.message.startsWith('Simulated controller active'))this.state.message='Virtual host exited. Playback was disabled.';this.cleanup();this.emit();void this.stop(this.state.message).catch(e=>{this.state.message=(e as Error).message;this.emit()})}if(!ready)reject(Error(this.state.message||'Virtual-controller host exited.'))})
@@ -139,7 +144,7 @@ export class VirtualControllerService {
       p.on('error',()=>{this.state.message='Playback stopped, but emergency key release could not run. Release any affected keyboard/mouse buttons manually.';this.emit()})
     }catch{/* Host integrity failures already prevent playback. */}
   }
-  private cleanup(): void { if(this.timer)clearInterval(this.timer);this.timer=null;this.state.active=false;this.state.source=null;this.paused=false;this.engine.reset() }
+  private cleanup(): void { if(this.timer)clearInterval(this.timer);this.timer=null;this.state.active=false;this.state.source=null;delete this.state.sample;this.state.reports=0;this.state.submitUs=0;this.paused=false;this.engine.reset() }
   private stopTask:Promise<VirtualStatus>|null=null
   async stop(message='Simulated controller stopped. PC macros remain saved for the next session.'):Promise<VirtualStatus>{
     if(this.stopTask)return this.stopTask
@@ -151,7 +156,9 @@ export class VirtualControllerService {
     try {
       if(child)await new Promise<void>(resolve=>{let done=false;const finish=():void=>{if(!done){done=true;resolve()}};child.once('close',finish);if(!child.stdin.destroyed)child.stdin.end('stop\n');setTimeout(()=>{if(!done){this.releaseAfterFailure();child.kill()}finish()},2000).unref()})
       await this.onStopped()
-    } catch(e){this.state.message='Playback stopped. Automatic controller unhiding needs attention: '+(e as Error).message;this.emit()}finally{this.stopping=false}
+      delete this.state.restoreError
+      this.emit()
+    } catch(e){this.state.restoreError=this.state.message='Playback stopped. Automatic controller unhiding needs attention: '+(e as Error).message;this.emit()}finally{this.stopping=false}
     return this.status
   }
 }

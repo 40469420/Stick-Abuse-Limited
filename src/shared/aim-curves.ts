@@ -74,7 +74,7 @@ export const AIM_CURVES: Record<string, { label: string; hint: string; pts: Arra
   },
   machixo: {
     label: 'Machixo',
-    hint: 'Slow-start desensitized, tops at 94%',
+    hint: 'Seven points · 92% input gives 69% output, then rises to 94% at full travel',
     pts: [
       { x: 0, y: 0 },
       { x: 20, y: 15 },

@@ -3,8 +3,7 @@
  *
  * Hardware truth (see docs in g7-forge):
  * - stick resolution wire byte (Fun_Data +16) = 12 - bits, so 0..4 = 12..8 bit.
- *   12-bit = 4096 levels is the ADC max. Anything beyond is raw-byte
- *   experimentation, not a supported mode — the UI must say so.
+ *   Nominal counts are configuration labels, not measured sensor precision.
  * - RC filter wire byte (Fun_Data +17/+18) = level + 11 (1..21), level -10..+10,
  *   0 = off. Wire 0 = never-written default (treated as 0/off).
  */
@@ -26,46 +25,35 @@ export function bitsToWire(bits: number): number {
   return 12 - Math.max(BITS_MIN, Math.min(BITS_MAX, Math.round(bits)))
 }
 
-/** Effective bits implied by a raw wire byte (may be outside 8-12). */
-export function wireToBits(wire: number): number {
-  return 12 - (wire & 0xff)
+/** Decode only standard settings and the explicit experimental requests we offer. */
+export function wireToBits(wire:number):number {
+  if (!Number.isInteger(wire) || wire<0 || wire>255) return NaN
+  if (wire<=4) return 12-wire
+  return EXTENDED_BITS.find(bits=>bitsToWireRaw(bits)===wire) ?? NaN
 }
 
-/** Wire byte implied by a requested bit depth, even past silicon (wraps u8). */
-export function bitsToWireRaw(bits: number): number {
-  return (12 - Math.round(bits)) & 0xff
+export function bitsToWireRaw(bits:number):number {
+  if(!Number.isInteger(bits)||bits<8||bits>24)throw Error('Invalid bit-depth request')
+  return (12-bits)&255
 }
 
-/** Beyond-silicon quick picks — experimental, firmware will clamp/ignore. */
-export const EXTENDED_BITS: ReadonlyArray<number> = [13, 14, 16, 20, 24]
+export const EXTENDED_BITS: ReadonlyArray<number> = [13,14,16,20,24]
 
 export interface RawResolutionInfo {
-  wire: number
-  bits: number
-  levels: number
-  step: number
-  standard: boolean
-  label: string
+  wire:number; bits:number; levels:number; step:number; standard:boolean; label:string
 }
 
-export function describeRawResolution(wire: number): RawResolutionInfo {
-  const w = Math.max(0, Math.min(255, Math.round(wire)))
-  const bits = wireToBits(w)
-  const standard = w >= 0 && w <= 4
-  let levels: number
-  let step: number
-  let label: string
-  if (bits >= 1 && bits <= 16) {
-    levels = 2 ** bits
-    step = 65536 / levels
-    label = `${bits}-bit · ${levels.toLocaleString()} levels · step ${step}`
-  } else {
-    levels = NaN
-    step = NaN
-    label = `wire ${w} → ${bits}-bit (out of ADC range — experimental)`
-  }
-  return { wire: w, bits, levels, step, standard, label }
+export function describeRawResolution(wire:number):RawResolutionInfo {
+  const bits=wireToBits(wire)
+  const standard=Number.isInteger(bits)&&bits>=8&&bits<=12
+  const levels=standard?bitsToLevels(bits):NaN
+  const step=standard?bitsToStep(bits):NaN
+  const label=standard ? bits+'-bit · '+levels.toLocaleString()+' nominal levels · step '+step
+    : Number.isFinite(bits) ? bits+'-bit request · experimental'
+    : 'Unknown setting · wire '+wire
+  return {wire,bits,levels,step,standard,label}
 }
+
 
 // ---------------------------------------------------------------------------
 // RC filter model
@@ -237,7 +225,14 @@ export function resampleCurve(
     }
     if (!moved) break
   }
-  return xs.map((x, i) => ({ x, y: clampByte(y[i]) }))
+  const fitted = xs.map((x, i) => ({ x, y: clampByte(y[i]) }))
+  // Minimax fitting can introduce a dip before a steep final ramp.
+  // Fall back to direct sampling only if a rising design would reverse.
+  if (pts.every((p,i) => !i || p.y >= pts[i-1].y) &&
+      fitted.some((p,i) => i > 0 && p.y < fitted[i-1].y)) {
+    return xs.map(x => ({ x, y: clampByte(at(x)) }))
+  }
+  return fitted
 }
 
 /**
@@ -295,6 +290,7 @@ export function addDesignPoint(design: Array<{ x: number; y: number }>): Array<{
       best = i
     }
   }
+  if (bestGap < 2) return pts
   const a = pts[best - 1] ?? { x: 0, y: 0 }
   const b = pts[best] ?? { x: 255, y: 255 }
   const mid = { x: Math.round((a.x + b.x) / 2), y: Math.round((a.y + b.y) / 2) }

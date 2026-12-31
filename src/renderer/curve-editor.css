@@ -1,0 +1,32 @@
+.curve-panel.card { min-width:0; display:flex; flex-direction:column; gap:12px; margin:0; }
+.curve-panel h3 {margin:0}
+.curve-panel.curve-large {position:fixed;inset:4vh 5vw;overflow:auto;z-index:500;background:var(--bg-2,#181b21);box-shadow:0 0 0 100vmax #000a}
+.curve-graph {position:relative;height:clamp(220px,30vh,370px);flex:none;margin:14px 18px 24px 42px;touch-action:none;user-select:none}
+.curve-large .curve-graph {height:48vh}
+.curve-graph svg {display:block;pointer-events:none}
+.curve-graph svg * {vector-effect:non-scaling-stroke}
+.curve-graph .cx,.curve-graph .cy {position:absolute;font:11px monospace;color:var(--text-2)}
+.curve-graph .cx {top:calc(100% + 12px);transform:translateX(-50%)}
+.curve-graph .cy {right:calc(100% + 15px);transform:translateY(50%)}
+.curve-graph button.curve-node {position:absolute;transform:translate(-50%,50%);padding:0;background:transparent;border:none;width:28px;height:28px;min-width:0;min-height:0;display:grid;place-items:center;cursor:grab;touch-action:none;border-radius:50%}
+.curve-node:after {content:'';width:11px;height:11px;border-radius:50%;background:var(--accent);border:2px solid #101216}
+.curve-node[aria-pressed=true]:after,.curve-node:hover:after {box-shadow:0 0 0 2px var(--accent);background:white}
+.curve-key {display:flex;flex-wrap:wrap;gap:14px;font-size:12px}
+.curve-key span:before {content:'';display:inline-block;width:22px;margin-right:6px;vertical-align:middle;border-top:3px solid var(--accent)}
+.curve-key span:nth-child(2):before {border-top:2px dashed var(--warn)}
+.curve-key span:nth-child(3):before {border-color:var(--good)}
+.curve-live {position:absolute;inset:0 auto 0 0;border-left:1px solid var(--text);pointer-events:none}
+.curve-live span {position:absolute;top:5px;white-space:nowrap;background:#111b;color:white;padding:4px;font-size:11px}
+.curve-fields label {display:flex;gap:5px;align-items:center}
+.curve-fields input.input {width:76px}
+.curve-fields select.input {width:auto}
+.curve-values {font-size:12px;white-space:pre-wrap;color:var(--text-2)}
+
+.curve-presets {gap:10px;padding-bottom:14px;border-bottom:1px solid var(--line)}
+.app .curve-presets .machixo-preset {min-height:36px;padding-inline:16px;border:1px solid var(--edge)}
+.app .curve-presets .machixo-preset.ghost {color:var(--accent);background:var(--tint)}
+.app .curve-presets select {width:auto;min-width:156px;min-height:36px}
+.machixo-details {display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.machixo-details button {padding:5px 9px;font:inherit;font-size:12px;cursor:pointer;background:var(--bg);border:1px solid var(--line);border-radius:6px;color:var(--text)}
+.machixo-details button[aria-pressed=true] {border-color:var(--accent);color:var(--accent)}
+.machixo-details small {flex-basis:100%;margin-top:4px;color:var(--text-2)}

@@ -1,3 +1,4 @@
+import { wireToBits, bitsToWire } from './sticklab'
 /**
  * G7 Pro 8K profile codec — the 1070-byte blob.
  *
@@ -343,7 +344,7 @@ export const fun = {
     setStickResolution: (p: Packet, v: number): void => p.setU8(FUN + 16, v),
 
     /**
-     * Stick ADC resolution in bits, 8–12, in the sense the official app uses.
+     * Requested bit setting. Only wire values 0–4 indicate a standard depth.
      *
      * GameSir's UI shows a step size of `["256","128","64","32","<16"]`, which is
      * 2^16 / 2^bits — i.e. index 0 = 8-bit and index 4 = 12-bit — and stores
@@ -351,10 +352,10 @@ export const fun = {
      * without this conversion the control reads backwards: dragging it up made
      * the stick *coarser*.
      */
-    stickResolutionBits: (p: Packet): number => 12 - p.u8(FUN + 16),
+    stickResolutionBits: (p: Packet): number => wireToBits(p.u8(FUN + 16)),
     setStickResolutionBits: (p: Packet, bits: number): void => {
-      const clamped = Math.max(8, Math.min(12, Math.round(bits)))
-      p.setU8(FUN + 16, 12 - clamped)
+      if (!Number.isInteger(bits) || bits<8 || bits>12) throw Error('Choose an integer from 8 through 12.')
+      p.setU8(FUN + 16, bitsToWire(bits))
     },
 
     /**
@@ -547,15 +548,13 @@ export const stick = {
     p.setBit(1, 0, true)
     p.setBit(2, 0, true)
     writeDeadzone(p, { begin: 0, end: 1000, beginAnti: 0, endAnti: 1000 })
-    p.setBit(11, 0, true)
-    p.setU8(12, 0)
-    p.setU8(13, 50)
+    stick.markCurveIdentity(p)
     LINEAR_CURVE.forEach((point, i) => { p.setU8(14 + i * 2, point.x); p.setU8(15 + i * 2, point.y) })
     p.setU8(27, 50)
   },
   isRawLinear(p: Packet): boolean {
     const d = readDeadzone(p)
-    return p.bit(0, 0) && p.bit(1, 0) && p.bit(2, 0) && d.begin === 0 && d.end === 1000 && d.beginAnti === 0 && d.endAnti === 1000 && p.bit(11, 0) && p.u8(12) === 0 && p.u8(27) === 50 && LINEAR_CURVE.every((point, i) => p.u8(14 + i * 2) === point.x && p.u8(15 + i * 2) === point.y)
+    return p.bit(0, 0) && p.bit(1, 0) && p.bit(2, 0) && d.begin === 0 && d.end === 1000 && d.beginAnti === 0 && d.endAnti === 1000 && stick.isIdentityCurve(p) && p.u8(27) === 50
   },
   enabled: (p: Packet): boolean => p.bit(0, 0),
   setEnabled: (p: Packet, on: boolean): void => p.setBit(0, 0, on),

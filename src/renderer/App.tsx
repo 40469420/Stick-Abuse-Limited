@@ -1,4 +1,12 @@
-import { Navigation } from './Navigation'
+import { LiveInputs } from './LiveInputs'
+import { PendingSettings } from './PendingSettings'
+import type { CurveData } from '@shared/profile-studio'
+import { isWebVersion } from './api'
+import { DesktopRequired, WEB_DESKTOP_PAGES } from './DesktopRequired'
+import { SignalArt, ToolIcon } from './SignalArt'
+import { Home } from './Home'
+import { WhatsNew, shouldShowChanges, rememberVersion } from './WhatsNew'
+import { Navigation, type Page } from './Navigation'
 import { ProfileStudio, type StudioTool } from './ProfileStudio'
 import { SettingsSearch, type SettingsDestination } from './SettingsSearch'
 import { useProfileHistory } from './useProfileHistory'
@@ -7,22 +15,20 @@ import type { VirtualConfig, VirtualStatus } from '@shared/virtual-controller'
 import { ProfilesPage } from './ProfilesPage'
 import appIcon from './assets/app-icon.png'
 import { PureRawReconnect } from './PureRawReconnect'
-import { applyPureRawProcessing } from '@shared/pure-raw'
-import { ControllerPreview } from './ControllerPreview'
+import { applyPureRawProcessing, linearFallback, stagePureRaw } from '@shared/pure-raw'
+import { TuningOverview, tuningPages, type TuningPage } from './TuningOverview'
 import { ThemeSettings, useThemeRevision } from './ThemeSettings'
 import { StickRangePreview } from './TuningPreviews'
 import { RangeControl } from './RangeControl'
+import { CurveEditor } from './CurveEditor'
 import { stageCurve } from '@shared/curve-staging'
 import { LeadJoyPanel } from './LeadJoyPanel'
 import { SHIFT_SLOT, copyToShift } from '@shared/shift'
 import { AIM_CURVES } from '@shared/aim-curves'
 import { KeyIcon } from './KeyIcon'
-import { resampleSpline, traceSpline } from '@shared/sticklab'
+import { traceSpline } from '@shared/sticklab'
 import { ApexDevice, ApexSticks } from './FlydigiPanel'
 import { flyTransport, type FlyIdentity } from './flydigiUsb'
-import { GameGuardWarning } from './GameGuards'
-import { ApexWarning } from './ApexWarning'
-import { TermsGate } from './TermsGate'
 import { Help, SectionTitle } from './Help'
 import { FirmwarePanel } from './Firmware'
 import { PerformanceBench } from './PerformanceBench'
@@ -40,10 +46,6 @@ import { PROFILE_LENGTH, REPORT_RATE_OPTIONS, STICK_RESOLUTION_OPTIONS } from '@
 import { identifyModel, MODELS, type ControllerModel } from '@shared/models'
 import {
   describeRawResolution,
-  bitsToLevels,
-  bitsToWireRaw,
-  EXTENDED_BITS,
-  resampleCurve,
   addDesignPoint,
   DESIGN_MIN_POINTS,
   DESIGN_MAX_POINTS,
@@ -55,15 +57,16 @@ import type { MariusConfig, MariusIdentity } from '@shared/marius'
 import { mariusDisplayName } from '@shared/marius'
 
 const PAGE_INFO = {
-  sticks: ['Tuning', 'Stick and trigger tuning, device settings and gyro.'],
+  home: ['Home', 'Controller status and shortcuts.'],
+  sticks: ['Tuning', 'Configure stick response, triggers and device settings.'],
   rc: ['RC Filtering', 'Filter controls, background resets and measured comparisons.'],
-  bindings: ['Keybindings', 'Choose a physical button and assign its outputs.'],
+  bindings: ['Bindings', 'Choose a physical button and assign its outputs.'],
   macros: ['Macros', 'Record, arrange and time a button sequence.'],
   simulated: ['Simulated controller', 'Optional virtual output and PC-side macros.'],
   profiles: ['Profiles', 'Manage controller backups and browse community profiles.'],
   lab: ['Labs', 'Measure input timing, stick behavior and bit-depth changes.'],
   steam: ['Steam export', 'Design settings and export them to installed Steam games.'],
-  calibrate: ['Calibration', 'Choose a workflow and follow the controller’s progress.'],
+  calibrate: ['Calibration', 'Choose guided calibration or adjust stick centers.'],
   firmware: ['Firmware', 'Firmware selection, flashing and recovery information.'],
   marius: ['Marius board', 'Read-only identity, configuration and live stick preview.']
 } as const
@@ -109,6 +112,20 @@ function CurvePlot({ points, onChange, overlay, smooth = false }: { points: Arra
   overlay?: Array<{ x: number; y: number }> }): JSX.Element {
   const ref = useRef<HTMLCanvasElement | null>(null)
   const drag = useRef<number | null>(null)
+  const pointer = useRef<number | null>(null)
+  const [sizeRevision, resize] = useState(0)
+  useEffect(() => {
+    if (!ref.current) return
+    const observer = new ResizeObserver(() => resize(n => n + 1))
+    observer.observe(ref.current)
+    return () => observer.disconnect()
+  }, [])
+  function endDrag(e: React.PointerEvent): void {
+    if (pointer.current !== e.pointerId) return
+    pointer.current = null
+    drag.current = null
+    resize(n => n + 1)
+  }
   const themeRevision = useThemeRevision()
 
   function toPx(w: number, h: number): { toX: (v: number) => number; toY: (v: number) => number } {
@@ -121,8 +138,8 @@ function CurvePlot({ points, onChange, overlay, smooth = false }: { points: Arra
 
   function pointAt(e: React.PointerEvent, w: number, h: number): number | null {
     const rect = (e.target as HTMLCanvasElement).getBoundingClientRect()
-    const px = e.clientX - rect.left
-    const py = e.clientY - rect.top
+    const px = e.clientX - rect.left - ref.current!.clientLeft
+    const py = e.clientY - rect.top - ref.current!.clientTop
     const { toX, toY } = toPx(w, h)
     let best: number | null = null
     let bestD = 14
@@ -141,22 +158,22 @@ function CurvePlot({ points, onChange, overlay, smooth = false }: { points: Arra
     if (!canvas || !onChange) return
     const rect = canvas.getBoundingClientRect()
     const w = canvas.clientWidth
-    const h = 200
+    const h = canvas.clientHeight
     const pad = 10
-    const x = Math.max(0, Math.min(255, Math.round(((e.clientX - rect.left - pad) / (w - pad * 2)) * 255)))
-    const y = Math.max(0, Math.min(255, Math.round((1 - (e.clientY - rect.top - pad) / (h - pad * 2)) * 255)))
+    const x = Math.max(0, Math.min(255, Math.round(((e.clientX - rect.left - ref.current!.clientLeft - pad) / (w - pad * 2)) * 255)))
+    const y = Math.max(0, Math.min(255, Math.round((1 - (e.clientY - rect.top - ref.current!.clientTop - pad) / (h - pad * 2)) * 255)))
     const next = points.map((p) => ({ ...p }))
-    const lo = i > 0 ? next[i - 1].x : 0
-    const hi = i < next.length - 1 ? next[i + 1].x : 255
+    const lo = i > 0 ? next[i - 1].x + 1 : 0
+    const hi = i < next.length - 1 ? next[i + 1].x - 1 : 255
     next[i] = { x: Math.max(lo, Math.min(hi, x)), y }
-    onChange(next)
+    if (next[i].x !== points[i].x || next[i].y !== points[i].y) onChange(next)
   }
   useEffect(() => {
     const c = ref.current
     if (!c) return
     const dpr = window.devicePixelRatio || 1
     const w = c.clientWidth
-    const h = 200
+    const h = c.clientHeight
     c.width = w * dpr
     c.height = h * dpr
     const ctx = c.getContext('2d')
@@ -247,26 +264,27 @@ function CurvePlot({ points, onChange, overlay, smooth = false }: { points: Arra
       ctx.arc(toX(p.x), toY(p.y), 5, 0, Math.PI * 2)
       ctx.fill()
     })
-  }, [points, overlay, smooth, themeRevision])
+  }, [points, overlay, smooth, themeRevision, sizeRevision])
   return (
     <canvas
       ref={ref}
       className="plot"
       style={{ height: 200, cursor: onChange ? 'grab' : 'default', touchAction: 'none' }}
       onPointerDown={(e) => {
-        if (!onChange || !ref.current) return
-        const i = pointAt(e, ref.current.clientWidth, 200)
+        if (!onChange || !ref.current || pointer.current !== null || e.button !== 0) return
+        const i = pointAt(e, ref.current.clientWidth, ref.current.clientHeight)
         if (i !== null) {
+          pointer.current = e.pointerId
           drag.current = i
           ;(e.target as HTMLCanvasElement).setPointerCapture(e.pointerId)
         }
       }}
       onPointerMove={(e) => {
-        if (drag.current !== null) movePoint(e, drag.current)
+        if (pointer.current === e.pointerId && drag.current !== null) movePoint(e, drag.current)
       }}
-      onPointerUp={() => {
-        drag.current = null
-      }}
+      onPointerUp={endDrag}
+      onPointerCancel={endDrag}
+      onLostPointerCapture={endDrag}
     />
   )
 }
@@ -636,7 +654,7 @@ function MariusPanel(): JSX.Element {
   )
 }
 
-function ProfilesPanel({ connected, activeSlot, locked, modelId, modelLen, dumpLength, modelName }: { connected: boolean; activeSlot: number | null; locked: boolean; modelId: string; modelLen: number; dumpLength: number; modelName: string | null }): JSX.Element {
+function ProfilesPanel({ writeManaged, connected, activeSlot, locked, modelId, modelLen, dumpLength, modelName }: { writeManaged: (index:number,bytes:Uint8Array)=>ReturnType<ReturnType<typeof api>["writeProfile"]>; connected: boolean; activeSlot: number | null; locked: boolean; modelId: string; modelLen: number; dumpLength: number; modelName: string | null }): JSX.Element {
   const [entries, setEntries] = useState<SlotEntry[]>([1, 2, 3, 4].map((index) => ({ index, name: null, bytes: null, loading: false, error: null })))
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState<string | null>(null)
@@ -717,7 +735,7 @@ function ProfilesPanel({ connected, activeSlot, locked, modelId, modelLen, dumpL
         }
         if (bytes.length !== modelLen) throw new Error(`expected ${modelLen} bytes, got ${bytes.length}`)
         setBusy(true)
-        const result = await api().writeProfile(entry.index, bytesToB64(bytes), modelLen)
+        const result = await writeManaged(entry.index,bytes)
         if (!result.verified) throw new Error(result.rolledBack ? 'rejected — previous contents restored' : 'did not verify')
         setMessage(`Imported ${file.name} → P${entry.index} · verified`)
         await readSlot(entry.index)
@@ -735,7 +753,7 @@ function ProfilesPanel({ connected, activeSlot, locked, modelId, modelLen, dumpL
     try {
       const bytes = from.bytes ?? (await readSlot(from.index))
       setBusy(true)
-      const result = await api().writeProfile(toIndex, bytesToB64(bytes))
+      const result = await writeManaged(toIndex,bytes)
       if (!result.verified) throw new Error(result.rolledBack ? 'rejected — previous contents restored' : 'did not verify')
       setMessage(`Copied P${from.index} → P${toIndex} · verified`)
       await readSlot(toIndex)
@@ -782,7 +800,7 @@ function ProfilesPanel({ connected, activeSlot, locked, modelId, modelLen, dumpL
         for (const { slot, entry } of slots) {
           const bytes = b64ToBytes(entry.bytes as string)
           if (bytes.length !== modelLen) throw new Error(`P${slot}: expected ${modelLen} bytes, got ${bytes.length}`)
-          const result = await api().writeProfile(slot, bytesToB64(bytes), modelLen)
+          const result = await writeManaged(slot,bytes)
           if (!result.verified) throw new Error(result.rolledBack ? `P${slot} rejected — restored` : `P${slot} did not verify`)
           written.push(`P${slot}`)
           await readSlot(slot)
@@ -890,11 +908,15 @@ function StickCross({ lx, ly, rx, ry }: { lx: number; ly: number; rx: number; ry
 }
 
 export default function App(): JSX.Element {
-  return <><QuitWarning /><ApexWarning /><GameGuardWarning /><TermsGate><AppContent /><ThemeSettings /></TermsGate></>
+  return <>{!isWebVersion() && <QuitWarning />}<AppContent /><ThemeSettings /></>
 }
 
 export function AppContent(): JSX.Element {
+  const [showChanges, setShowChanges] = useState(shouldShowChanges)
+  useEffect(rememberVersion, [])
   const [candidates, setCandidates] = useState<Candidate[]>([])
+  const [scanning, setScanning] = useState(false)
+  const [scanError, setScanError] = useState<string | null>(null)
   const [connPath, setConnPath] = useState<string | null>(null)
   // Idle receivers (all-zero frames) are hidden; the open handle and
   // unopenable handles always stay visible. If nothing proves live, show
@@ -923,7 +945,6 @@ export function AppContent(): JSX.Element {
   const [searchTarget, setSearchTarget] = useState<{id:string} | null>(null)
   const studioDevice = useRef('')
   const editLabel = useRef('Edit controller settings')
-  const restoringDesign = useRef(false)
   const [msg, setMsg] = useState<string | null>(null)
   const [err, setErr] = useState<string | null>(null)
   const [which, setWhich] = useState(0)
@@ -936,7 +957,6 @@ export function AppContent(): JSX.Element {
   const [pureRecoveryRunning,setPureRecoveryRunning] = useState(false)
   const [busy, setBusy] = useState(false)
   const [loadId, setLoadId] = useState(0)
-  const [bitCustom, setBitCustom] = useState('')
   const [savedAt, setSavedAt] = useState<{ slot: number; at: number } | null>(null)
   const [flyId, setFlyId] = useState<FlyIdentity | null>(null)
   const [virtualStatus,setVirtualStatus] = useState<VirtualStatus|null>(null)
@@ -950,15 +970,35 @@ export function AppContent(): JSX.Element {
   }
   const [pcMacros,setPcMacros] = useState(false)
   const [virtualSaving,setVirtualSaving] = useState(false)
-  const [tuningSection, setTuningSection] = useState<'sticks' | 'triggers' | 'device' | 'gyro'>('sticks')
+  const narrowScreen = () => window.matchMedia?.('(max-width:520px)').matches ?? false
+  const [focusMode,setFocusMode] = useState(narrowScreen)
+  const closeDrawer = () => { if(narrowScreen()) setFocusMode(true) }
+  useEffect(()=>{
+    const shortcut=(e:KeyboardEvent)=>{
+      if((e.ctrlKey||e.metaKey)&&!e.altKey&&e.key.toLowerCase()==='k'){
+        setFocusMode(false)
+        requestAnimationFrame(()=>document.querySelector<HTMLInputElement>('.settings-search input')?.focus())
+      }
+      if(e.key==='Escape'&&!e.defaultPrevented)closeDrawer()
+    }
+    window.addEventListener('keydown',shortcut)
+    return ()=>window.removeEventListener('keydown',shortcut)
+  },[])
+  const [tuningSection, setTuningSection] = useState<TuningPage>('overview')
   const [calibrationView, setCalibrationView] = useState<'guided' | 'center'>('guided')
-  const [tab, setTab] = useState<'sticks' | 'rc' | 'bindings' | 'macros' | 'profiles' | 'lab' | 'steam' | 'calibrate' | 'firmware' | 'marius' | 'simulated'>('sticks')
-  useEffect(() => { setTuningSection('sticks') }, [model?.id])
-  useEffect(()=>{let alive=true;void api().virtualStatus().then(s=>{if(alive)setVirtualStatus(s)}).catch(()=>undefined);const off=api().on('virtual:status',s=>{if(alive)setVirtualStatus(s as VirtualStatus)});return()=>{alive=false;off()}},[])
+  const [tab, setTab] = useState<Page>('home')
+  useEffect(() => { setTuningSection('overview') }, [model?.id])
+  function openTuning(page:TuningPage,side?:number){
+    if(side!==undefined)setWhich(side)
+    setStudioTool(null)
+    setTuningSection(page)
+    document.getElementById?.('workspace')?.scrollTo?.(0,0)
+  }
+  useEffect(()=>{if(isWebVersion())return;let alive=true;void api().virtualStatus().then(s=>{if(alive)setVirtualStatus(s)}).catch(()=>undefined);const off=api().on('virtual:status',s=>{if(alive)setVirtualStatus(s as VirtualStatus)});return()=>{alive=false;off()}},[])
   useEffect(() => { setPcMacros(false) }, [model?.id])
-  useEffect(()=>{if(model&&['G7ProCE','T3CE'].includes(model.id)&&!virtualStatus?.active){void api().virtualModel(model.id).then(setVirtualStatus).catch(()=>undefined)}},[model?.id,virtualStatus?.active])
-  async function savePcMacros(config:VirtualConfig):Promise<void>{if(!virtualStatus?.active)notifyVirtualRequired();setVirtualSaving(true);try{const next=await api().virtualSave(config);setVirtualStatus(next);if(currentBlob.current)workspace.record(currentBlob.current,'Edit PC macro',undefined,next.config)}finally{setVirtualSaving(false)}}
-  function choosePcMacros():void{if(virtualStatus?.config.model===model?.id)setPcMacros(true);else setTab('simulated')}
+  useEffect(()=>{if(!isWebVersion()&&model&&['G7ProCE','T3CE'].includes(model.id)&&!virtualStatus?.active){void api().virtualModel(model.id).then(setVirtualStatus).catch(()=>undefined)}},[model?.id,virtualStatus?.active])
+  async function savePcMacros(config:VirtualConfig):Promise<void>{if(!virtualStatus?.active)notifyVirtualRequired();setVirtualSaving(true);try{const next=await api().virtualSave(config);setVirtualStatus(next)}finally{setVirtualSaving(false)}}
+  function choosePcMacros():void{if(!isWebVersion() && model && virtualStatus?.config.model===model.id)setPcMacros(true);else setTab('simulated')}
   // Virtual sticks for pad-less Steam shaping: real packets, never written
   // to hardware — the Steam exporter reads these when no profile is loaded.
   const [vSticks] = useState(() => {
@@ -990,28 +1030,16 @@ export function AppContent(): JSX.Element {
   const dirtyRef = useRef(false)
   dirtyRef.current = dirty
   const [appVersion, setAppVersion] = useState<string | null>(null)
-  const [showSafety, setShowSafety] = useState(() => {
-    try {
-      return window.localStorage.getItem('sticklabs.seenSafety') !== '1'
-    } catch {
-      return true
-    }
-  })
-  // Free-point curve design (2–10 pts). The pad only stores 5, so this is a
-  // design canvas — `quantized` is what actually gets written. Persisted per
-  // slot+stick so a half-finished shape survives a reload.
-  const [spline, setSpline] = useState(() => {
-    try { return localStorage.getItem('sticklabs.spline') === '1' } catch { return false }
-  })
-  useEffect(() => { try { localStorage.setItem('sticklabs.spline', spline ? '1' : '0') } catch { /* session only */ } }, [spline])
-  const [design, setDesign] = useState<Array<{ x: number; y: number }>>([])
-  const workspace = useProfileHistory({ side: which, design, spline, pcMacros: virtualStatus?.config ?? null })
+  const workspace = useProfileHistory({ side: which })
+  const readGeneration = useRef(0)
+  const writing = useRef(false)
   useEffect(() => { if (window.location.hash.startsWith('#profile=')) { setTab('profiles'); setStudioTool('presets') } }, [])
   const [, force] = useState(0)
 
   useEffect(() => {
     const offPure=api().on('pure:status',v=>{const status=v as import('@shared/pure-raw').PureRawStatus;setPureRecoveryRunning(status.running);setMsg(status.message)})
     const offPureError=api().on('pure:error',v=>setErr(String(v)))
+    const offWebDisconnect = !isWebVersion() ? ()=>{} : api().on('web:disconnected', () => { readGeneration.current++; setBusy(false); setConnected(false); setLive(null); setMsg('Controller disconnected. Click Connect controller to reconnect.'); })
     const offSample = api().on('input:sample', (s) => setLive(s as unknown as LiveSample))
     const offStale = api().on('device:stale', () => {
       setMsg('Pad restarted to apply the write — if the sidebar shows disconnected, hit Rescan USB + Connect again.')
@@ -1019,14 +1047,11 @@ export function AppContent(): JSX.Element {
     const offReconnecting = api().on('device:reconnecting', () => {
       setMsg('Controller connection lost — waiting to reconnect automatically…')
     })
-    const offReset = api().on('rc:resetStatus', (incoming) => {
-      const status = incoming as unknown as import('../main/rc-reset').RcResetStatus
-      setMsg(status.message)
-    })
     const offReconnected = api().on('device:reconnected', (incoming) => {
       const info = incoming as unknown as DeviceInfo
       setConnected(true)
       setInfo(info)
+      if (writing.current || workspace.recovery.current) return
       if (dirtyRef.current) {
         // A reboot mid-edit must not silently throw away the working copy:
         // keep it and let the user choose when to re-read the pad.
@@ -1037,20 +1062,25 @@ export function AppContent(): JSX.Element {
       }
     })
     return () => {
-      offPure();offPureError();offSample()
+      offWebDisconnect();offPure();offPureError();offSample()
       offStale()
       offReconnecting()
       offReconnected()
-      offReset()
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   async function refresh(): Promise<void> {
+    if (scanning) return
+    setScanning(true)
+    setScanError(null)
     try {
       setCandidates(await api().discover())
     } catch (e) {
-      setErr((e as Error).message)
+      if (isWebVersion()) setErr((e as Error).message)
+      else setScanError('Scan failed. Close other controller apps and try Rescan USB.')
+    } finally {
+      setScanning(false)
     }
   }
   useEffect(() => {
@@ -1058,11 +1088,19 @@ export function AppContent(): JSX.Element {
     void api().version().then(setAppVersion).catch(() => undefined)
   }, [])
 
-  async function connect(path: string): Promise<void> {
+  async function connect(path: string, selectedCandidate?: Candidate): Promise<void> {
     setErr(null)
+    if (writing.current) return
+    const requestDevice = ++readGeneration.current
+    setBusy(false)
+    workspace.reset()
+    setSavedAt(null)
+    setBlob(null)
+    setDirty(false)
+    setConnected(false)
     studioDevice.current = path
     try {
-      const cand = candidates.find((c) => c.path === path)
+      const cand = selectedCandidate ?? candidates.find((c) => c.path === path)
       if(cand?.productId===0x3519) { await api().disconnect();setConnected(false);setBlob(null);setLeadjoyPath(path);return }
       const pre = identifyModel(cand?.product, cand?.productId) ?? null
       if (pre && pre.support === 'unsupported') {
@@ -1088,7 +1126,9 @@ export function AppContent(): JSX.Element {
         return
       }
       const res = await api().connect(path)
+      if(requestDevice !== readGeneration.current) return
       await flyTransport.disconnect()
+      if(requestDevice !== readGeneration.current) return
       setFlyId(null)
       setConnPath(path)
       setConnected(true)
@@ -1168,12 +1208,15 @@ export function AppContent(): JSX.Element {
     }
   }
 
-  async function loadSlot(s: number, len = modelLenRef.current, identity = model?.id ?? 'G7ProCE'): Promise<void> {
+  async function loadSlot(s: number, len = modelLenRef.current, identity = workspace.active.current?.model ?? model?.id ?? 'G7ProCE'): Promise<void> {
+    const generation = ++readGeneration.current
     setBusy(true)
     setMsg(null)
     setErr(null)
     try {
       const res = await api().readProfile(s, len)
+      if (generation !== readGeneration.current) return
+      setSavedAt(null)
       const loaded = b64ToBytes(res.bytes)
       workspace.loaded(loaded, identity, studioDevice.current, s)
       setBlob(loaded)
@@ -1181,22 +1224,63 @@ export function AppContent(): JSX.Element {
       setDirty(false)
       setLoadId((n) => n + 1)
     } catch (e) {
-      setErr((e as Error).message)
+      if (generation === readGeneration.current) setErr((e as Error).message)
     } finally {
-      setBusy(false)
+      if (generation === readGeneration.current) setBusy(false)
     }
   }
 
+  // Imports, copies and bulk restores must also update the open profile's baseline.
+  const panelDevice = studioDevice.current
+  async function writeManaged(index:number,bytes:Uint8Array) {
+    if (!connected || panelDevice!==studioDevice.current || writing.current || busy || locked || pureRecoveryRunning ||
+      virtualStatus?.active || bytes.length!==modelLen) throw Error('Reconnect or wait for the current operation to finish.')
+    const entry=workspace.active.current
+    if (entry?.slot===index && (dirtyRef.current || workspace.recovery.current))
+      throw Error('Resolve pending changes in this profile before replacing it.')
+    writing.current=true
+    setBusy(true)
+    try {
+      const sent=bytes.slice()
+      const result=await api().writeProfile(index,bytesToB64(sent),modelLen)
+      if(result.verified && entry && workspace.active.current===entry && entry.slot===index){
+        if(dirtyRef.current){
+          workspace.saved(sent)
+          setDirty(workspace.dirty(currentBlob.current??sent))
+        } else {
+          workspace.loaded(sent,modelId,panelDevice,index)
+          setBlob(sent)
+          setLoadId(n=>n+1)
+          setDirty(false)
+        }
+        setSavedAt({slot:index,at:Date.now()})
+      }
+      return result
+    } finally {
+      writing.current=false
+      setBusy(false)
+    }
+  }
   async function write(): Promise<boolean> {
-    if (!blob) return false
+    const entry = workspace.active.current
+    if (virtualStatus?.active || workspace.recovery.current || !blob || !entry || entry.slot !== slot || entry.model !== modelId || !connected || busy || writing.current || locked || pureRecoveryRunning) return false
+    writing.current = true
+    setSavedAt(null)
     setBusy(true)
     setMsg(null)
     setErr(null)
     try {
       if (profile) edit(() => { stick.lockStickOutput(profile.sticks, outputLocks) }, 'Apply output locks')
-      const res = await api().writeProfile(slot, bytesToB64(blob), modelLen)
+      const sent = blob.slice()
+      const res = await api().writeProfile(slot, bytesToB64(sent), modelLen)
+      if (workspace.active.current !== entry) return false
       if (res.verified) {
-        workspace.saved(blob)
+        workspace.saved(sent)
+        if (workspace.dirty(currentBlob.current ?? blob)) {
+          setDirty(true)
+          setMsg('Write verified. Newer edits remain staged.')
+          return true
+        }
         if (slot === SHIFT_SLOT) { setSavedAt({ slot, at: Date.now() }); setDirty(false); setMsg('Shift layer written and verified. Use your assigned Shift button from P1-P4 to activate it.'); return true }
         const liveNow = info?.currentProfile
         setSavedAt({ slot, at: Date.now() })
@@ -1238,14 +1322,16 @@ export function AppContent(): JSX.Element {
         }
         return true
       } else if (res.rolledBack) {
-        setErr('Write did not verify — previous bytes restored.')
-        await loadSlot(slot)
+        setErr('Write did not verify. Previous bytes restored on the controller. Your draft is still staged.')
+      } else {
+        setErr('Write could not be verified. Your edits are still staged.')
       }
       return false
     } catch (e) {
       setErr((e as Error).message)
       return false
     } finally {
+      writing.current = false
       setBusy(false)
     }
   }
@@ -1259,40 +1345,42 @@ export function AppContent(): JSX.Element {
       blob.set(out)
     }
   }
-  const edit = (fn: () => void, label = editLabel.current, designer?: { points: Array<{x:number;y:number}>; smooth: boolean }): void => {
+  const edit = (fn: () => void, label = editLabel.current, designer?: { points: Array<{x:number;y:number}>; smooth: boolean; side?: number }): void => {
+    if (workspace.recovery.current || (blob && currentBlob.current !== blob)) return
     const previous = blob?.slice()
     try { fn(); syncBlob(); if (blob) { workspace.record(blob, label, designer); setDirty(workspace.dirty(blob)) } else setDirty(true); force(n => n + 1) }
     catch (error) { if (blob && previous) blob.set(previous); force(n => n + 1); throw error }
   }
   async function restoreStudio(index: number, direction: 'undo' | 'redo' | 'jump' = 'jump'): Promise<void> {
     const entry = workspace.active.current
-    if (!connected || !entry || !blob || busy || pureRecoveryRunning || locked || virtualStatus?.active) return
+    if (workspace.recovery.current || !connected || !entry || !blob || busy || pureRecoveryRunning || locked || virtualStatus?.active) return
     const point = entry.history.points[index]; if (!point) return
     setBusy(true); setErr(null)
     try {
       const snapshot = point.snapshot
-      if (snapshot.pcMacros && JSON.stringify(snapshot.pcMacros) !== JSON.stringify(virtualStatus?.config)) setVirtualStatus(await api().virtualSave(snapshot.pcMacros))
       workspace.move(index, direction)
-      restoringDesign.current = true
-      setBlob(Uint8Array.from(snapshot.bytes)); setSpline(snapshot.spline); setDesign(snapshot.designs[which].map(point => ({...point})))
-      snapshot.designs.forEach((points, side) => { try { localStorage.setItem(`sticklab.design.${slot}.${side}`, JSON.stringify(points)) } catch {} })
+      setBlob(Uint8Array.from(snapshot.bytes))
       setDirty(workspace.dirty(snapshot.bytes)); setLoadId(n => n + 1)
       setMsg(`Restored history point ${index + 1}. Profile changes are staged; Write to controller to apply.`)
     } catch (error) { setErr((error as Error).message) } finally { setBusy(false) }
   }
-  function applyStudio(bytes: Uint8Array, label: string): void {
-    if (!connected || !blob || bytes.length !== blob.length || busy || pureRecoveryRunning || locked || virtualStatus?.active) return
+  function applyStudio(bytes: Uint8Array, label: string, curves?: CurveData): void {
+    if (workspace.recovery.current || !connected || !blob || bytes.length !== blob.length || busy || pureRecoveryRunning || locked || virtualStatus?.active) return
     blob.set(bytes)
-    workspace.record(blob, label)
-    restoringDesign.current = true
+    workspace.record(blob, label, undefined, curves)
     setLoadId(value => value + 1)
     setDirty(workspace.dirty(blob)); force(n => n + 1)
-    const snapshot = workspace.active.current?.history.current
-    if (snapshot) { setDesign(snapshot.designs[which].map(point => ({...point}))); snapshot.designs.forEach((points, side) => { try { localStorage.setItem(`sticklab.design.${slot}.${side}`, JSON.stringify(points)) } catch {} }) }
     setMsg(`${label} staged. Review the comparison, then Write to controller to apply.`)
   }
+  function resolveDraft(restore:boolean) {
+    const draft = workspace.recovery.current
+    if (!draft || !connected || locked || busy || pureRecoveryRunning || virtualStatus?.active) return
+    if(!restore && !window.confirm('Permanently delete this local draft?')) return
+    workspace.dismiss()
+    if (restore) applyStudio(Uint8Array.from(draft.snapshot.bytes),'Recovered local draft',draft.snapshot)
+  }
   function navigateSetting(destination: SettingsDestination): void {
-    setTab(destination.page); if (destination.tuning) setTuningSection(destination.tuning); if (destination.calibration) setCalibrationView(destination.calibration); setStudioTool(destination.tool ?? null); setSearchTarget({id:destination.id})
+    closeDrawer(); setTab(destination.page); if (destination.tuning) setTuningSection(destination.tuning); if (destination.calibration) setCalibrationView(destination.calibration); setStudioTool(destination.tool ?? null); setSearchTarget({id:destination.id})
   }
   useEffect(() => {
     if (!searchTarget) return
@@ -1311,7 +1399,7 @@ export function AppContent(): JSX.Element {
       if (index !== null && index !== undefined) { event.preventDefault(); void restoreStudio(index, undo ? 'undo' : 'redo') }
     }
     window.addEventListener('keydown', listener); return () => window.removeEventListener('keydown', listener)
-  }, [blob, busy, pureRecoveryRunning, virtualStatus?.active, which, spline, connected, model?.id])
+  }, [blob, busy, pureRecoveryRunning, virtualStatus?.active, which, connected, model?.id])
 
   /** Mutate a virtual (Steam-only) stick — no blob, no pad, just rerender. */
   const editVirtual = (fn: () => void): void => {
@@ -1327,12 +1415,11 @@ export function AppContent(): JSX.Element {
   const pts = pkt ? stick.curve(pkt) : []
   const resBits = fd ? fun.extend.stickResolutionBits(fd) : 12
   const gear = fd ? fun.extend.reportRateGear(fd) : 5
-  const rates = model && model.reportRates.length > 0 ? model.reportRates : REPORT_RATE_OPTIONS
+  const rates = (model && model.reportRates.length > 0 ? model.reportRates : REPORT_RATE_OPTIONS).filter(option => option.confirmed)
   const gearHz = rates.find((o) => o.gear === gear)?.hz ?? 0
   const resWire = fd ? fun.extend.stickResolution(fd) : 0
   const resInfo = describeRawResolution(fd ? fun.extend.stickResolution(fd) : 0)
-  const experimentalBits = EXTENDED_BITS.find(b => bitsToWireRaw(b) === resWire)
-  const resolutionLabel = experimentalBits ? experimentalBits + '-bit request · experimental' : resInfo.standard ? resBits + '-bit · ' + bitsToLevels(resBits).toLocaleString() + ' levels' : 'Resolution wire ' + resWire + ' · unrecognized'
+  const resolutionLabel = resInfo.standard ? resInfo.label : 'Unsupported · wire '+resWire
 
   // Center guard: while measuring, track the worst rest deviation of the
   // current stick; the countdown then proposes a Start % that covers it.
@@ -1357,53 +1444,16 @@ export function AppContent(): JSX.Element {
     return () => window.clearTimeout(t)
   }, [measuring])
 
-  const designKey = `sticklab.design.${slot}.${which}`  // (Re)load the design canvas whenever the slot, stick, or profile bytes
-  // change: prefer a saved design, else start from the pad's 5 points.
-  useEffect(() => {
-    if (!pkt) return
-    if (restoringDesign.current) { restoringDesign.current = false; return }
-    setMeasuring(null)
-    try {
-      const saved = window.localStorage.getItem(designKey)
-      if (saved) {
-        const parsed = JSON.parse(saved) as Array<{ x: number; y: number }>
-        if (Array.isArray(parsed) && parsed.length >= DESIGN_MIN_POINTS && parsed.length <= DESIGN_MAX_POINTS) {
-          setDesign(parsed.map((p) => ({ x: Math.max(0, Math.min(255, Math.round(p.x))), y: Math.max(0, Math.min(255, Math.round(p.y))) })))
-          return
-        }
-      }
-    } catch {
-      /* fall through to pad curve */
-    }
-    setDesign(stick.curve(pkt).map((p) => ({ ...p })))
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loadId, slot, which, designKey])
-
-  useEffect(() => {
-    if (design.length === 0) return
-    try {
-      window.localStorage.setItem(designKey, JSON.stringify(design))
-    } catch {
-      /* storage full/blocked — design still works for the session */
-    }
-  }, [design, designKey])
-
-  const fittedCurve = useMemo(() => design.length >= 2 ? (spline ? resampleSpline(design) : resampleCurve(design)) : null, [design, spline])
-  const quantized = fittedCurve ?? pts
+  useEffect(() => { setMeasuring(null) }, [loadId, slot, which])
+  const currentHistory = workspace.active.current?.history
+  const curveState = currentHistory?.points[currentHistory.cursor]?.snapshot
+  const design = curveState?.designs[which] ?? pts
+  const spline = curveState?.smoothing?.[which] ?? false
   const locked = connected && (!model || model.support !== 'full')
   const modelId = model?.id ?? 'G7ProCE'
+  const useLinearFallback = linearFallback(modelId,info?.firmware)
   const modelLen = model && model.profileLength > 0 ? model.profileLength : PROFILE_LENGTH
   modelLenRef.current = modelLen
-  const padCurve = pts
-  const savedDesignPending=quantized.some((p,i)=>p.x!==padCurve[i]?.x||p.y!==padCurve[i]?.y)
-
-  function stageDesign(next: Array<{x:number;y:number}>, smooth = spline): void {
-    if(!pkt || busy) return
-    setDesign(next)
-    edit(()=>stageCurve(pkt,next,smooth), 'Edit stick response curve', { points: next, smooth })
-  }
-  function syncDesignFromCopy(): void { if(pkt) setDesign(stick.curve(pkt).map(p=>({...p}))) }
-
   async function reloadDesignFromPad(): Promise<void> {
     if (!profile || !connected || busy) return
     const requestedSlot=slot, requestedSide=which
@@ -1413,11 +1463,10 @@ export function AppContent(): JSX.Element {
       if(slotRef.current!==requestedSlot || currentBlob.current!==blob) return
       const fresh=parseProfile(b64ToBytes(read.bytes),modelId)
       profile.sticks[requestedSide].bytes.set(fresh.sticks[requestedSide].bytes.slice(11,24),11)
-      const next=serializeProfile(profile)
       const saved=b64ToBytes(read.bytes)
       workspace.saved(saved)
-      edit(() => {}, 'Reload saved curve')
-      setDesign(stick.curve(fresh.sticks[requestedSide]).map(p=>({...p})))
+      setSavedAt(null)
+      edit(() => {}, 'Reload saved curve', { points: stick.curve(fresh.sticks[requestedSide]), smooth: false })
       setMsg('Curve reloaded from the controller; other staged settings kept.')
     } catch(e) { setErr((e as Error).message) } finally { setBusy(false) }
   }
@@ -1425,20 +1474,34 @@ export function AppContent(): JSX.Element {
   if(leadjoyPath) return <LeadJoyPanel path={leadjoyPath} onBack={()=>setLeadjoyPath(null)} />
 
   return (
-    <div className="app" onClickCapture={event => { const button = (event.target as HTMLElement).closest('button'); if (button) editLabel.current = button.textContent?.trim().slice(0, 100) || 'Edit controller settings' }} onChangeCapture={event => { const target = event.target as HTMLElement; const field = target.getAttribute('aria-label') || target.closest('label')?.textContent || target.closest('.slider-field')?.querySelector('.label')?.textContent; const section = target.closest('.card')?.querySelector('h3')?.textContent; editLabel.current = [section, field].filter(Boolean).join(' · ').slice(0, 120) || 'Edit controller settings' }}>
+    <div className="app" data-focus={focusMode} data-platform={isWebVersion() ? "web" : "desktop"}
+      onPointerDownCapture={event => {
+        const target = event.target as HTMLInputElement
+        workspace.gesture.current = target.type === 'range' ? {} : null
+      }}
+      onPointerUpCapture={() => { workspace.gesture.current=null }}
+      onPointerCancelCapture={() => { workspace.gesture.current=null }}
+      onLostPointerCapture={() => { workspace.gesture.current=null }}
+      onClickCapture={event => { const button = (event.target as HTMLElement).closest('button'); if (button) editLabel.current = button.textContent?.trim().slice(0, 100) || 'Edit controller settings' }} onChangeCapture={event => { const target = event.target as HTMLElement; const field = target.getAttribute('aria-label') || target.closest('label')?.textContent || target.closest('.slider-field')?.querySelector('.label')?.textContent; const section = target.closest('.card')?.querySelector('h3')?.textContent; editLabel.current = [section, field].filter(Boolean).join(' · ').slice(0, 120) || 'Edit controller settings' }}>
       <a className="skip-link" href="#workspace">Skip to workspace</a>
-      {virtualToast && <div className="app-toast" role="status" aria-live="polite"><span>Simulated controller must be turned ON</span><button aria-label="Dismiss notification" onClick={() => setVirtualToast(false)}>×</button></div>}
-      <aside className="sidebar">
+      {showChanges && <WhatsNew dismiss={() => setShowChanges(false)} />}
+      {virtualToast && <div className="app-toast" role="status" aria-live="polite"><span>Simulated controller must be turned ON</span><button style={{fontSize:13}} onClick={()=>{setVirtualToast(false);setStudioTool(null);setTab('simulated')}}>Setup</button><button aria-label="Dismiss notification" onClick={() => setVirtualToast(false)}>×</button></div>}
+      <aside id="studio-navigation" className="sidebar">
         <div className="brand">
-          <h1 className="app-brand"><span>Stick Abuse<small>Controller workspace</small></span><button className="app-brand-link" title="Open Stick Abuse on GitHub" aria-label="Open Stick Abuse on GitHub" onClick={() => void api().openExternal('https://github.com/40469420/Stick-Abuse-Limited')}><img className="app-brand-icon" src={appIcon} alt="" aria-hidden="true" /></button></h1>
+          <h1 className="app-brand"><span>Stick Abuse<small>Controller studio</small></span><button className="app-brand-link" title="Open Stick Abuse on GitHub" aria-label="Open Stick Abuse on GitHub" onClick={() => void api().openExternal('https://github.com/40469420/Stick-Abuse-Limited')}><img className="app-brand-icon" src={appIcon} alt="" aria-hidden="true" /></button></h1>
         </div>
-        <SettingsSearch navigate={navigateSetting} />
-        <Navigation page={tab} onChange={page=>{setTab(page);if(page==='profiles')setStudioTool('presets')}} />
-        <details className="device-panel" open={!connected}>
+        <SettingsSearch navigate={navigateSetting} allowed={item =>
+          (item.id!=='polling' || !connected || rates.length>0) &&
+
+          (!connected || modelId==='G7ProCE' || !['gyro','triggers','center','calibrate'].includes(item.id))} />
+        <Navigation page={tab} simulated={!!virtualStatus?.active} hidden={[]} onChange={page=>{closeDrawer();if(isWebVersion() && page==='calibrate')setCalibrationView('center');setTab(page);setStudioTool(page==='profiles'?'presets':null);document.getElementById?.('workspace')?.scrollTo?.(0,0)}} />
+        <details className="device-panel" id="connection-panel" open={!connected}>
           <summary><span className={`dot ${connected ? 'good' : ''}`} /><span>{connected ? model?.marketingName ?? 'Controller connected' : 'Connect a controller'}</span><span className="device-chevron">⌄</span></summary>
           <div className="stack device-panel-body" style={{ gap: 10 }}>
 
-          <button className="btn ghost sm" onClick={() => void refresh()}>Rescan USB</button>
+          {isWebVersion() && <button className="btn primary" disabled={busy || !('hid' in navigator)} onClick={() => { void api().requestController?.().then(found => { setCandidates(found); if (found[0]) return connect(found[0].path, found[0]) }).catch(error => setErr((error as Error).message)) }}>Connect controller</button>}
+          <button className="btn ghost sm" disabled={scanning} onClick={() => void refresh()}>{scanning ? 'Scanning…' : isWebVersion() ? 'Refresh controllers' : 'Rescan USB'}</button>
+          {scanError && <small role="alert">{scanError}</small>}
           <button
             className="btn ghost sm"
             title="Copy device + app details for support (nothing personal)"
@@ -1453,7 +1516,7 @@ export function AppContent(): JSX.Element {
               const text = lines.join('\n')
               try {
                 void navigator.clipboard.writeText(text).then(
-                  () => setMsg('Diagnostics copied — paste it to RealKiyoshi.'),
+                  () => setMsg('Diagnostics copied.'),
                   () => setMsg(text)
                 )
               } catch {
@@ -1466,7 +1529,7 @@ export function AppContent(): JSX.Element {
           {visibleCandidates.map((c) => {
             const known = identifyModel(c.product, c.productId)
             return (
-              <button key={c.path} className="btn sm" onClick={() => void connect(c.path)}>
+              <button key={c.path} className="btn sm" disabled={scanning || busy} onClick={() => void connect(c.path)}>
                 {known ? known.marketingName : (c.product || `Unknown 0x${c.productId.toString(16)}`)}{c.preferred ? ' ★' : ''}
               </button>
             )
@@ -1526,81 +1589,53 @@ export function AppContent(): JSX.Element {
       </aside>
       <main className="main">
         <header className="topbar">
+          <button type="button" className="rail-toggle" aria-label={focusMode?'Show sidebar':'Hide sidebar'} title={focusMode?'Show sidebar':'Hide sidebar'} aria-controls="studio-navigation" aria-expanded={!focusMode} onClick={()=>setFocusMode(v=>!v)}>
+            <svg viewBox="0 0 24 24" stroke="currentColor" fill="none" strokeWidth="1.7" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></svg>
+          </button>
           <div className="page-heading">
-            <span className="page-eyebrow">YOUR WORKSPACE</span>
+            <span className="page-eyebrow">{['home','sticks','bindings','macros','calibrate'].includes(tab)?'Controller':['rc','firmware'].includes(tab)?'Advanced':'Workspace'}<span className="page-slash"> / </span>Stick Abuse</span>
             <h2>{PAGE_INFO[tab][0]}</h2>
             <span className="sub">{PAGE_INFO[tab][1]}</span>
           </div>
-          <span className={`connection-pill${connected ? ' connected' : ''}`}><span className={`dot ${connected ? 'good' : ''}`} />{connected ? model?.marketingName ?? 'Connected' : 'No controller connected'}</span>
+          <button type="button" title="Manage controller connection" onClick={()=>{setFocusMode(false);const panel=document.getElementById('connection-panel') as HTMLDetailsElement|null;if(panel){panel.open=focusMode||!panel.open;requestAnimationFrame(()=>panel.querySelector('summary')?.focus())}}} className={`connection-pill${connected ? ' connected' : ''}`}><span className={`dot ${connected ? 'good' : ''}`} />{connected ? model?.marketingName ?? 'Connected' : 'Connect device'}</button>
         </header>
-          {modelId !== 'Apex5' && !['center', 'calibrate', 'firmware', 'marius', 'steam', 'profiles', 'simulated'].includes(tab) && !(tab === 'macros' && pcMacros) && <div className="profile-toolbar">
-            <span className="label">Editing profile</span>
+          <div className="profile-strip" hidden={!connected || (tab==='home' && !dirty && !workspace.recovery.current)}>
+          {modelId !== 'Apex5' && !['home', 'center', 'calibrate', 'firmware', 'marius', 'steam', 'profiles', 'simulated'].includes(tab) && !(isWebVersion() && WEB_DESKTOP_PAGES.has(tab)) && !(tab === 'macros' && pcMacros) && <div className="profile-toolbar">
+            <span className="label">Profile</span>
             {[1, 2, 3, 4].map((s) => (
               <button
                 key={s}
                 className={`btn sm${s === slot ? ' primary' : ' ghost'}`}
                 disabled={!connected || busy || pureRecoveryRunning || locked}
-                onClick={() => { if(!dirty || window.confirm('Discard unsaved changes and load another profile?')) void loadSlot(s) }}
+                onClick={() => { if(!dirty || (!workspace.storageError.current && window.confirm('Leave this profile? Unsaved edits stay in a local recovery draft.'))) void loadSlot(s) }}
               >
                 P{s}
               </button>
             ))}
-            {modelId === 'G7ProCE' && <button className={`choice-btn${slot === SHIFT_SLOT ? ' active' : ''}`} disabled={!connected || busy || pureRecoveryRunning || locked} onClick={() => { if (!dirty || window.confirm('Discard unsaved changes and load the Shift layer?')) void loadSlot(SHIFT_SLOT) }}><span className="choice-label">Shift</span></button>}
-            <button className="btn sm primary" disabled={!connected || !dirty || busy || pureRecoveryRunning || locked} onClick={() => void write()}>
+            {modelId === 'G7ProCE' && <button className={`choice-btn${slot === SHIFT_SLOT ? ' active' : ''}`} disabled={!connected || busy || pureRecoveryRunning || locked} onClick={() => { if (!dirty || (!workspace.storageError.current && window.confirm('Switch to Shift? Unsaved edits stay in a local recovery draft.'))) void loadSlot(SHIFT_SLOT) }}><span className="choice-label">Shift</span></button>}
+          </div>}
+          {connected && blob && !locked && workspace.active.current && <div className="profile-toolbar save-strip">
+            <span className="save-status" role="status"><strong>{slot===SHIFT_SLOT?'Shift':'P'+slot}</strong>
+              {dirty ? 'Staged' : savedAt?.slot===slot ? 'Verified ✓ '+new Date(savedAt.at).toLocaleTimeString() : 'Last read from controller'}
+            </span>
+            {workspace.storageError.current && <span className="pill warn">Local recovery unavailable · write or discard before switching</span>}
+            {workspace.recovery.current && <div className="recovery">
+              {studioDevice.current.startsWith('webhid-') ? 'Matching local draft' : 'Draft'} · {new Date(workspace.recovery.current.at).toLocaleString()}
+              <button className="btn sm primary" disabled={busy || pureRecoveryRunning || !!virtualStatus?.active} onClick={()=>resolveDraft(true)}>Recover draft</button>
+              <button className="btn sm ghost" disabled={busy || pureRecoveryRunning || !!virtualStatus?.active} onClick={()=>resolveDraft(false)}>Delete draft</button>
+            </div>}
+            {dirty && <PendingSettings key={modelId+':'+slot} bytes={blob} saved={workspace.active.current.saved} model={modelId}
+              disabled={busy || pureRecoveryRunning || !!virtualStatus?.active}
+              apply={applyStudio} discard={()=>{
+                const entry=workspace.active.current
+                if(entry) applyStudio(entry.saved.slice(),'Discard staged settings',entry.baseline)
+              }}/>}
+            <button className="btn sm primary" disabled={!dirty || busy || pureRecoveryRunning || !!virtualStatus?.active || !!workspace.recovery.current} onClick={() => void write()}>
               {pureRecoveryRunning?'Recovering PureRaw…':busy ? 'Working…' : 'Write to controller'}
             </button>
-            {dirty && <span className="pill warn">Unsaved</span>}
-            {!dirty && savedAt && savedAt.slot === slot && (
-              <span className="pill good" title="Last verified write, read back from the pad">
-                Saved ✓ {new Date(savedAt.at).toLocaleTimeString()}
-              </span>
-            )}
           </div>}
-        <div className="content" id="workspace" tabIndex={-1}>
-          <div className="studio-toolbar" aria-label="Profile editing tools">
-            <button className="btn ghost sm" disabled={!connected || !workspace.active.current || workspace.active.current.history.undoTarget === null || busy || pureRecoveryRunning || !!virtualStatus?.active} onClick={() => { const index = workspace.active.current?.history.undoTarget; if (index !== null && index !== undefined) void restoreStudio(index, 'undo') }}>Undo</button>
-            <button className="btn ghost sm" disabled={!workspace.active.current || workspace.active.current.history.redoTarget === null || busy || pureRecoveryRunning || !!virtualStatus?.active} onClick={() => { const index = workspace.active.current?.history.redoTarget; if (index !== null && index !== undefined) void restoreStudio(index, 'redo') }}>Redo</button>
-            {([['history', 'History'], ['compare', 'Before / after'], ['wizard', 'Quick tuning'], ['presets', 'Presets & sharing']] as const).map(([tool, label]) => <button key={tool} className={'btn sm ' + (studioTool === tool ? 'primary' : 'ghost')} aria-pressed={studioTool === tool} onClick={() => setStudioTool(studioTool === tool ? null : tool)}>{label}</button>)}
           </div>
-          {studioTool && <div id={'setting-' + studioTool}><ProfileStudio key={studioTool + ':' + slot + ':' + modelId} tool={studioTool} close={() => setStudioTool(null)} bytes={blob} baseline={workspace.active.current?.saved ?? null} model={modelId} history={workspace.active.current?.history ?? null} locked={!connected || busy || pureRecoveryRunning || locked || !!virtualStatus?.active} live={live} restore={restoreStudio} apply={applyStudio} /></div>}
-          {slot === SHIFT_SLOT && <div className="card"><SectionTitle title="Editing the Shift layer">This is the shared fifth profile, used by a button assigned to Shift in P1-P4. Configure and write it here; writing does not activate it. Stick, trigger, gyro and binding changes apply only while the layer is active. Return to a base profile to assign a Shift button.</SectionTitle>
-            <button className="btn ghost" disabled={busy} onClick={() => { const source = Number(window.prompt('Copy which saved controller profile into Shift? Enter 1, 2, 3 or 4.', '3')); if (![1,2,3,4].includes(source)) return; void (async () => { setBusy(true); try { const read = await api().readProfile(source, PROFILE_LENGTH); applyStudio(copyToShift(b64ToBytes(read.bytes)), 'Copy base profile into Shift'); setLoadId(n=>n+1); setMsg(`Copied saved P${source} into the working Shift layer. Write to apply.`) } catch(e) { setErr((e as Error).message) } finally { setBusy(false) } })() }}>Copy a saved base profile</button>
-          </div>}
-          {showSafety && (
-            <div className="card" style={{ marginBottom: 16, borderColor: 'var(--warn)' }}>
-              <h3>First — read this (30 seconds)</h3>
-              <div className="stack" style={{ gap: 6, fontSize: 13 }}>
-                <span>1. <strong>Back up first</strong> — Stick profiles card → Backup all → JSON. You can always restore.</span>
-                <span>2. <strong>Close GameSir Connect</strong> — it holds the controller and blocks this app.</span>
-                <span>3. <strong>Wired or 2.4G only</strong> — Bluetooth pads don't appear here, ever.</span>
-                <span>4. <strong>Writing the active profile reboots the pad</strong> for ~2 seconds. Normal — it reconnects by itself.</span>
-                <span>5. <strong>Tournaments</strong> — check your event's rules before competing on a tuned profile.</span>
-              </div>
-              <div className="row" style={{ marginTop: 10 }}>
-                <button
-                  className="btn sm primary"
-                  onClick={() => {
-                    try {
-                      window.localStorage.setItem('sticklabs.seenSafety', '1')
-                    } catch {
-                      /* ignore */
-                    }
-                    setShowSafety(false)
-                  }}
-                >
-                  Got it
-                </button>
-              </div>
-            </div>
-          )}
-          {err && <div className="note bad" role="alert">{err}</div>}
-          {msg && <div className="note" role="status">{msg}</div>}
-          {virtualStatus?.active&&<div className="virtual-running" role="status"><span>Simulated controller running · keep Stick Abuse open</span><button className="btn sm danger" onClick={()=>void api().virtualStop().then(setVirtualStatus).catch(e=>setErr(e.message))}>Stop playback</button></div>}
-          {tab === 'sticks' && connected && profile && <div className="workspace-tabs" role="group" aria-label="Tuning sections">
-            {(['sticks', 'triggers', 'device', 'gyro'] as const).filter(section => modelId === 'G7ProCE' || section === 'sticks' || section === 'device').map(section => <button key={section} className={`btn${tuningSection === section ? ' primary' : ' ghost'}`} aria-pressed={tuningSection === section} onClick={() => setTuningSection(section)}>{section[0].toUpperCase() + section.slice(1)}</button>)}
-          </div>}
-          {tab === 'simulated'&&<SimulatedController status={virtualStatus} update={setVirtualStatus} model={model?.id??null} productId={pid} openMacros={()=>{setPcMacros(true);setTab('macros')}}/>}
-          {tab === 'macros'&&<div className="workspace-tabs" role="group" aria-label="Macro playback mode"><button className={`btn ${pcMacros?'ghost':''}`} aria-pressed={!pcMacros} onClick={()=>setPcMacros(false)}>Controller memory</button><button className={`btn ${pcMacros?'':'ghost'}`} aria-pressed={pcMacros} onClick={choosePcMacros}>Any button · simulated controller</button></div>}
+        <div className="content" id="workspace" tabIndex={-1} ref={node=>{if(node)node.inert=!!(connected && blob && workspace.recovery.current && !virtualStatus?.active)}}>
           {['lab','steam','marius'].includes(tab) && <div className="workspace-tabs" role="group" aria-label="Labs tools">
             {([['lab','Performance bench'],['steam','Steam export'],['marius','Marius board']] as const).map(([id,label]) => <button key={id} className={`btn ${tab === id ? '' : 'ghost'}`} aria-pressed={tab === id} onClick={() => setTab(id)}>{label}</button>)}
           </div>}
@@ -1608,6 +1643,28 @@ export function AppContent(): JSX.Element {
             <button className={`btn ${calibrationView === 'guided' ? '' : 'ghost'}`} onClick={() => setCalibrationView('guided')}>Guided calibration</button>
             <button className={`btn ${calibrationView === 'center' ? '' : 'ghost'}`} onClick={() => setCalibrationView('center')}>Center offsets</button>
           </div>}
+          {isWebVersion() && WEB_DESKTOP_PAGES.has(tab) && !(tab === 'calibrate' && calibrationView === 'center') ? <DesktopRequired page={tab} /> : <>
+          <div className="studio-toolbar" hidden={!connected || !blob || tab==='home'} aria-label="Profile editing tools">
+            <button className="btn ghost sm" disabled={!connected || !workspace.active.current || workspace.active.current.history.undoTarget === null || busy || pureRecoveryRunning || !!virtualStatus?.active} onClick={() => { const index = workspace.active.current?.history.undoTarget; if (index !== null && index !== undefined) void restoreStudio(index, 'undo') }}>Undo</button>
+            <button className="btn ghost sm" disabled={!workspace.active.current || workspace.active.current.history.redoTarget === null || busy || pureRecoveryRunning || !!virtualStatus?.active} onClick={() => { const index = workspace.active.current?.history.redoTarget; if (index !== null && index !== undefined) void restoreStudio(index, 'redo') }}>Redo</button>
+            {([['history', 'History'], ['compare', 'Before / after'], ['wizard', 'Quick tuning'], ['presets', 'Presets & sharing']] as const).map(([tool, label]) => <button key={tool} className={'btn sm ' + (studioTool === tool ? 'primary' : 'ghost')} aria-pressed={studioTool === tool} onClick={() => setStudioTool(studioTool === tool ? null : tool)}><ToolIcon tool={tool}/>{label}</button>)}
+          </div>
+          {studioTool && <div id={'setting-' + studioTool}><ProfileStudio key={studioTool + ':' + slot + ':' + modelId} tool={studioTool} close={() => setStudioTool(null)} bytes={blob} baseline={workspace.active.current?.saved ?? null} model={modelId} history={workspace.active.current?.history ?? null} locked={!connected || busy || pureRecoveryRunning || locked || !!virtualStatus?.active} live={live} restore={restoreStudio} apply={applyStudio} /></div>}
+          {tab!=='home' && slot === SHIFT_SLOT && <div className="card"><SectionTitle title="Editing the Shift layer">This is the shared fifth profile, used by a button assigned to Shift in P1-P4. Configure and write it here; writing does not activate it. Stick, trigger, gyro and binding changes apply only while the layer is active. Return to a base profile to assign a Shift button.</SectionTitle>
+            <button className="btn ghost" disabled={busy} onClick={() => { const source = Number(window.prompt('Copy which saved controller profile into Shift? Enter 1, 2, 3 or 4.', '3')); if (![1,2,3,4].includes(source)) return; void (async () => { setBusy(true); try { const read = await api().readProfile(source, PROFILE_LENGTH); applyStudio(copyToShift(b64ToBytes(read.bytes)), 'Copy base profile into Shift'); setLoadId(n=>n+1); setMsg(`Copied saved P${source} into the working Shift layer. Write to apply.`) } catch(e) { setErr((e as Error).message) } finally { setBusy(false) } })() }}>Copy a saved base profile</button>
+          </div>}
+          {err && <div className="note bad" role="alert">{err}</div>}
+          {msg && <div className="note" role="status">{msg}</div>}
+          {virtualStatus?.active&&tab!=='simulated'&&<div className="virtual-running" role="status"><span>Simulated controller running · keep Stick Abuse open</span><button className="btn sm danger" onClick={()=>void api().virtualStop().then(setVirtualStatus).catch(e=>setErr(e.message))}>Stop playback</button></div>}
+          {tab === 'sticks' && connected && profile && <div className="tune-pages" role="group" aria-label="Tuning sections">
+            {tuningPages.filter(([id])=>modelId==='G7ProCE'||(id!=='gyro'&&id!=='triggers')).map(([id,label,path])=>
+              <button key={id} aria-pressed={tuningSection===id} onClick={()=>openTuning(id)}>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d={path}/></svg>{label}
+              </button>)}
+
+          </div>}
+          {tab === 'simulated'&&<SimulatedController status={virtualStatus} update={setVirtualStatus} model={connected ? model?.id??null : null} productId={connected ? pid : null} openMacros={()=>{setPcMacros(true);setTab('macros')}}/>}
+          {tab === 'macros'&&<div className="workspace-tabs" role="group" aria-label="Macro playback mode"><button className={`btn ${pcMacros?'ghost':''}`} aria-pressed={!pcMacros} onClick={()=>setPcMacros(false)}>Controller memory</button><button className={`btn ${pcMacros?'':'ghost'}`} aria-pressed={pcMacros} onClick={choosePcMacros}>PC macros · simulated output {isWebVersion() ? '· Windows' : virtualStatus?.active ? 'ON' : 'OFF'}</button></div>}
           {tab === 'steam' && (
             <div className="card" style={{ marginBottom: 16 }}>
               <div className="section-title"><h3>Steam — no pad needed</h3><Help title="Steam — no pad needed">Tune deadzones here for export to Steam. Outer reach rides along inside Full power. Anti snap exports as Steam's on/off flag.</Help></div>
@@ -1635,7 +1692,7 @@ export function AppContent(): JSX.Element {
               </div>
               <div className="row wrap" style={{ gap: 8, marginTop: 12 }}>
                 <span className="label">Controller Rate</span>
-                {[{ label: 'None', value: null as number | null }, ...[100, 150, 200, 250, 300].map((r) => ({ label: `${r}${r > 255 ? '*' : ''}`, value: Math.min(r, 255) as number | null }))].map((opt) => (
+                {[{ label: 'None', value: null as number | null }, ...[100, 150, 200, 250, 255].map((r) => ({ label: `${r}${r > 255 ? '*' : ''}`, value: Math.min(r, 255) as number | null }))].map((opt) => (
                   <button
                     key={opt.label}
                     className={`btn sm${vMouse === opt.value ? ' primary' : ' ghost'}`}
@@ -1681,7 +1738,7 @@ export function AppContent(): JSX.Element {
                     {vDesign.map((p, i) => (
                       <tr key={i}>
                         <td className="mono">{i + 1}</td>
-                        <td><input className="input" type="number" min={0} max={255} value={p.x} onChange={(e) => { const next = vDesign.map((q) => ({ ...q })); const lo = i > 0 ? next[i - 1].x : 0; const hi = i < next.length - 1 ? next[i + 1].x : 255; next[i].x = Math.max(lo, Math.min(hi, Math.round(Number(e.target.value) || 0))); setVDesign(next) }} /></td>
+                        <td><input className="input" type="number" min={0} max={255} value={p.x} onChange={(e) => { const next = vDesign.map((q) => ({ ...q })); const lo = i > 0 ? next[i - 1].x + 1 : 0; const hi = i < next.length - 1 ? next[i + 1].x - 1 : 255; next[i].x = Math.max(lo, Math.min(hi, Math.round(Number(e.target.value) || 0))); setVDesign(next) }} /></td>
                         <td><input className="input" type="number" min={0} max={255} value={p.y} onChange={(e) => { const next = vDesign.map((q) => ({ ...q })); next[i].y = Math.max(0, Math.min(255, Number(e.target.value))); setVDesign(next) }} /></td>
                       </tr>
                     ))}
@@ -1690,11 +1747,28 @@ export function AppContent(): JSX.Element {
               </div>
             </div>
           )}
-          {dirty && <div className="note warn">Unsaved profile changes — write to apply.</div>}
-          {tab !== 'steam' && !connected && (
-            <div className="msg"><h3>Connect a controller</h3><p>G7 Pro 8K · G7 Pro · Tarantula 8K (plus new 8K editions via auto-check). Rescan, then connect the vendor interface. Close GameSir Connect first — it holds the handle.</p></div>
+          {tab==='home' && <Home showChanges={() => setShowChanges(true)} device={connected ? model?.marketingName : undefined}
+            firmware={info?.firmware} profile={info?.currentProfile}
+            open={page=>{setTab('sticks');openTuning(page)}}
+            presets={()=>{setTab('profiles');setStudioTool('presets');document.getElementById?.('workspace')?.scrollTo?.(0,0)}}/>}
+          {tab === 'sticks' && !connected && (
+            <section className="connect-welcome">
+              <SignalArt/>
+              <span className="tune-kicker">Getting started</span>
+              <h3>Connect your controller</h3>
+              {isWebVersion() ? <><p>{'hid' in navigator ? 'Close GameSir Connect, then choose the controller interface in your browser.' : 'Open this page in desktop Chrome or Edge to use WebHID.'}</p>
+              <button className="btn primary" disabled={busy || !('hid' in navigator)} onClick={() => void api().requestController?.().then(found => { setCandidates(found); if (found[0]) return connect(found[0].path, found[0]) }).catch(error => setErr((error as Error).message))}>Choose controller</button></> : <>
+              <p>Connect via USB or a 2.4 GHz receiver and close GameSir Connect. Select your device in the sidebar to start tuning.</p>
+              <button className="btn primary" disabled={busy || scanning} onClick={()=>{
+                const panel=document.getElementById('connection-panel') as HTMLDetailsElement|null
+                setFocusMode(false);if(panel){panel.open=true;requestAnimationFrame(()=>panel.querySelector('summary')?.focus())}
+                void refresh()
+              }}>{scanning ? 'Scanning…' : 'Find controllers'}</button>
+              </>}
+              <small>G7 Pro 8K · G7 Pro · Tarantula 8K</small>
+            </section>
           )}
-          {tab !== 'steam' && connected && modelId !== 'Apex5' && !profile && (
+          {tab !== 'home' && tab !== 'steam' && connected && modelId !== 'Apex5' && !profile && (
             !model || model.support !== 'full' ? (
               <div className="msg">
                 <h3>{model ? `${model.marketingName} — tuning locked` : 'Unknown controller — tuning locked'}</h3>
@@ -1705,10 +1779,10 @@ export function AppContent(): JSX.Element {
               <div className="msg"><h3>Loading profile…</h3></div>
             )
           )}
-          {connected && modelId === 'Apex5' && (tab === 'sticks' ? <div className="stack"><ApexSticks flyId={flyId} /><ApexDevice flyId={flyId} rates={rates} /></div> : <div className="note">Flydigi tuning is available in Tuning. Other tuning sections require a supported GameSir controller.</div>)}
+          {tab!=='home' && connected && modelId === 'Apex5' && (tab === 'sticks' ? <div className="stack"><ApexSticks flyId={flyId} /><ApexDevice flyId={flyId} rates={rates} /></div> : <div className="note">Flydigi tuning is available in Tuning. Other tuning sections require a supported GameSir controller.</div>)}
           {connected && profile && pkt && dz && fd && (
             <>
-              {(tab === 'sticks' && (tuningSection === 'sticks' || tuningSection === 'triggers')) && <div className="row tuning-side" role="group" aria-label="Tuning side" style={{ gap: 8, marginBottom: 12 }}>
+              {(tab === 'sticks' && ['sticks','triggers','curves','advanced'].includes(tuningSection)) && <div className="row tuning-side" role="group" aria-label="Tuning side" style={{ gap: 8, marginBottom: 12 }}>
                 {(['Left', 'Right'] as const).map((n, i) => (
                   <button key={n} aria-pressed={i === which} className={`btn${i === which ? ' primary' : ' ghost'}`} onClick={() => setWhich(i)}>
                     <KeyIcon value={i === 0 ? 7 : 8} /> {n}
@@ -1717,17 +1791,19 @@ export function AppContent(): JSX.Element {
                 <div style={{ flex: 1 }} />
                 <span className="pill">{resolutionLabel}</span>
               </div>}
-              {tab === 'sticks' && tuningSection === 'sticks' && (
-              <div className="two" style={{ alignItems: 'start' }}>
-                <div className="stack" style={{ gap: 16 }}>
-                  <StickRangePreview range={dz} side={which} originalAvailable={modelId === 'G7ProCE'} enabled={stick.enabled(pkt)} />
+              {tab==='sticks' && tuningSection==='live' && <LiveInputs key={modelId+':'+slot+':'+loadId} profile={profile} original={modelId==='G7ProCE'} running={info?.currentProfile} slot={slot}/>}
+              {tab==='sticks' && tuningSection==='overview' && <TuningOverview profile={profile}
+                model={model?.marketingName??modelId} rate={gearHz} resolution={resolutionLabel}
+                firmware={info?.firmware} running={info?.currentProfile} slot={slot} original={modelId==='G7ProCE'} open={openTuning}/>}
+              {tab==='sticks' && tuningSection==='sticks' && <div className="tune-columns">
+                <div className="stack">
                   <div className="card">
-                    <div className="section-title" id="setting-deadzones"><h3>Dead zone + anti-deadzone — 0.1% steps</h3><Help title="Dead zone + anti-deadzone — 0.1% steps">Stored ×10 (50 = 5%). <strong>Start/End</strong> bound the input: below Start = no output, past End = already full. <strong>Anti-deadzone</strong> is the output floor/ceiling: raising Anti-start lifts the minimum output so small deflections bite sooner — the snap setting for FPS.</Help></div>
+                    <div className="section-title" id="setting-deadzones"><h3>Input &amp; output range</h3><Help title="Dead zone + anti-deadzone — 0.1% steps">Stored ×10 (50 = 5%). <strong>Start/End</strong> bound the input: below Start = no output, past End = already full. <strong>Anti-deadzone</strong> is the output floor/ceiling: raising Anti-start lifts the minimum output so small deflections bite sooner — the snap setting for FPS.</Help></div>
                     <div className="stack" style={{ gap: 12, marginTop: 8 }}>
-                      <Slider label="Start (input below = 0)" value={dz.begin / 10} min={0} max={(dz.end-1)/10} step={0.1} unit="%" onChange={(v) => edit(() => stick.setDeadzone(pkt, { ...stick.deadzone(pkt), begin: Math.round(v * 10) }))} format={(v) => `${v.toFixed(1)}%`} />
-                      <Slider label="End (input above = full)" value={dz.end / 10} min={(dz.begin+1)/10} max={100} step={0.1} unit="%" onChange={(v) => edit(() => stick.setDeadzone(pkt, { ...stick.deadzone(pkt), end: Math.round(v * 10) }))} format={(v) => `${v.toFixed(1)}%`} />
-                      <Slider label="Anti-deadzone start (output floor — snap)" value={dz.beginAnti / 10} min={0} max={dz.endAnti/10} step={0.1} unit="%" onChange={(v) => edit(() => stick.setDeadzone(pkt, { ...stick.deadzone(pkt), beginAnti: Math.round(v * 10) }))} format={(v) => `${v.toFixed(1)}%`} />
-                      <Slider label="Anti-deadzone end (output ceiling)" value={dz.endAnti / 10} min={dz.beginAnti/10} max={100} step={0.1} unit="%" onChange={(v) => edit(() => stick.setDeadzone(pkt, { ...stick.deadzone(pkt), endAnti: Math.round(v * 10) }))} format={(v) => `${v.toFixed(1)}%`} />
+                      <Slider label="Inner deadzone (movement ignored below this point)" value={dz.begin / 10} min={0} max={(dz.end-1)/10} step={0.1} unit="%" onChange={(v) => edit(() => stick.setDeadzone(pkt, { ...stick.deadzone(pkt), begin: Math.round(v * 10) }))} format={(v) => `${v.toFixed(1)}%`} />
+                      <Slider label="Full output at (input needed to reach maximum)" value={dz.end / 10} min={(dz.begin+1)/10} max={100} step={0.1} unit="%" onChange={(v) => edit(() => stick.setDeadzone(pkt, { ...stick.deadzone(pkt), end: Math.round(v * 10) }))} format={(v) => `${v.toFixed(1)}%`} />
+                      <Slider label="Minimum output (anti-deadzone)" value={dz.beginAnti / 10} min={0} max={dz.endAnti/10} step={0.1} unit="%" onChange={(v) => edit(() => stick.setDeadzone(pkt, { ...stick.deadzone(pkt), beginAnti: Math.round(v * 10) }))} format={(v) => `${v.toFixed(1)}%`} />
+                      <Slider label="Maximum output (output ceiling)" value={dz.endAnti / 10} min={dz.beginAnti/10} max={100} step={0.1} unit="%" onChange={(v) => edit(() => stick.setDeadzone(pkt, { ...stick.deadzone(pkt), endAnti: Math.round(v * 10) }))} format={(v) => `${v.toFixed(1)}%`} />
                     </div>
 
                     <div className="row wrap" style={{ gap: 8, marginTop: 10 }}>
@@ -1768,8 +1844,6 @@ export function AppContent(): JSX.Element {
                       </div>
                     )}
                   </div>
-
-
                   <div className="card">
                     <div className="section-title"><h3>Outer Threshold — {outerUnlimited ? '∞ no limit' : 'custom'}</h3><Help title="Outer Threshold">                    <p>
                       <strong>What this does.</strong> The outer threshold is the deflection where the stick hits maximum output.
@@ -1812,81 +1886,89 @@ export function AppContent(): JSX.Element {
                     )}
                   </div>
                 </div>
-                <div className="stack" style={{ gap: 16 }}>
+                <div className="stack">
+                  <StickRangePreview range={dz} side={which} originalAvailable={modelId === 'G7ProCE'} enabled={stick.enabled(pkt)} />
                   <div className="card">
-                    <div className="section-title" id="setting-curve"><h3>Custom curve designer — {design.length} points</h3><Help title="Control details">The pad stores exactly <strong>5 points</strong>, so this is a free-point canvas (2–10): <span style={{ color: getComputedStyle(document.documentElement).getPropertyValue('--accent-2').trim() }}>● red = your design, drag it</span>, <span style={{ color: 'var(--warn)' }}>▢ orange dashed = the 5 bytes that will be written</span>. Dual-zone presets mimic a dynamic response — the pad has no speed sensing, so this is the static LUT a dynamic curve averages to.</Help></div>
-                    <CurvePlot points={design.length >= 2 ? design : padCurve} onChange={(next) => stageDesign(next)} overlay={quantized} smooth={spline} />
-                    <div className="row" style={{ gap: 8, margin: '8px 0' }}>
-                      <span className="pill">Edits stage immediately · Write to apply</span>
-                      {savedDesignPending && <button className="btn sm" disabled={busy} onClick={()=>stageDesign(design)}>Restore saved design</button>}
-                      <div style={{ flex: 1 }} />
-                      <button className="btn sm ghost" onClick={() => void reloadDesignFromPad()}>Reload from pad</button>
+                    <div className="section-title" id="setting-shape"><h3>Shape</h3><Help title="Shape">Round and square control diagonal reach. Linear full range also resets deadzones, output limits, curve and axis balance. Linear keeps processing enabled. On G7 Pro 8K firmware 0239, PureRaw uses an enabled linear response because the bypass flag can retain an earlier curve. Other firmware uses an unverified bypass request. PureRaw Deadzone (Processing) keeps processing enabled and neutralizes only the curve; selecting another shape enables processing again. Calibration and game sensitivity may still affect behavior.</Help></div>
+                    <div className="shape-settings">
+                      {(
+                        [
+                          { name: 'Round diagonals', hint: 'Uses a round diagonal boundary: the stick reaches a circular edge instead of extending into square corners. Your current deadzones and response curve are kept.' },
+                          { name: 'Square gate', hint: 'Allows full X and Y output together at the corners. Diagonal magnitude can exceed a circular gate; your current deadzones and response curve are kept.' },
+                          { name: 'Linear full range (1:1)', hint: 'Resets deadzones, output limits, curve and axis balance for linear full-range response. Stick processing stays enabled. Calibration and game settings still apply.' },
+                          { name: 'PureRaw Deadzone (Processing)', hint: 'Keeps processing enabled with a neutral response curve. Preserves deadzones, anti-deadzones, gate, axis balance, mapping and all unrelated settings.' },
+                          { name: 'PureRaw', hint: useLinearFallback ? 'Firmware 0239 uses a linear fallback. Resets this stick to full ranges, square gate, centered axis ratio and neutral curve. Bit depth, mapping and RC are unchanged.' : 'Clears the processing-enable flag while preserving stored tuning. Firmware may still apply deadzones and anti-deadzones. Reconnecting can cap output at about 20%; Auto reapply uses the tested Square-to-PureRaw recovery sequence.' }
+                        ] as const
+                      ).map((s) => {
+
+                        if(useLinearFallback && s.name==='Linear full range (1:1)')return null
+                        const isRaw = stick.isRawLinear(pkt)
+                        const isSquare = stick.enabled(pkt) && stick.squareGate(pkt)
+                        const isRound = stick.enabled(pkt) && !stick.squareGate(pkt)
+                        const active = (s.name === 'Round diagonals' && isRound) || (s.name === 'Square gate' && isSquare) || (s.name === 'Linear full range (1:1)' && isRaw) || (s.name === 'PureRaw Deadzone (Processing)' && stick.enabled(pkt) && stick.isIdentityCurve(pkt) && !isRaw) || (s.name === 'PureRaw' && (useLinearFallback ? isRaw : !stick.enabled(pkt)))
+                        return (
+                          <div key={s.name} className="shape-choice"><button aria-pressed={active}
+                            className={`btn sm${active ? ' primary' : ' ghost'}`}
+                            disabled={isWebVersion() && s.name.startsWith('PureRaw') && !(useLinearFallback && s.name==='PureRaw')}
+                            title={isWebVersion() && s.name.startsWith('PureRaw') && !(useLinearFallback && s.name==='PureRaw') ? 'Use the desktop app for PureRaw and reconnect recovery.' : s.hint}
+                            onClick={() => {
+                              edit(() => {
+                                if (s.name === 'Linear full range (1:1)') {
+                                  stick.applyRawLinear(pkt)
+                                } else if (s.name === 'PureRaw Deadzone (Processing)') {
+                                  applyPureRawProcessing(pkt)
+                                } else if (s.name === 'PureRaw') {
+                                  stagePureRaw(pkt,modelId,info?.firmware)
+                                } else {
+                                  stick.setEnabled(pkt, true)
+                                  stick.setSquareGate(pkt, s.name === 'Square gate')
+                                }
+                              })
+                            }}
+                          >
+                            {s.name}{s.name.startsWith('PureRaw') && ' (Experimentals)'}
+                          </button><Help title={s.name}>{s.hint}</Help>{!isWebVersion()&&s.name==='PureRaw'&&(!useLinearFallback||!stick.enabled(pkt))&&<PureRawReconnect/>}
+                          {s.name==='PureRaw'&&useLinearFallback&&<small className="hint" style={{width:'100%'}}>0239 · Linear fallback. Resets the selected stick’s curve, ranges, gate and axis ratio. Keeps RC, mapping and bit depth.{!stick.enabled(pkt)?' Legacy bypass detected. Select PureRaw to stage the fix.':''}</small>}</div>
+                        )
+                      })}
                     </div>
-                    <div className="row wrap" style={{ gap: 8, margin: '8px 0' }}>
-                      {Object.entries(AIM_CURVES).map(([key, c]) => (
-                        <button
-                          key={key}
-                          className="btn sm ghost"
-                          title={c.hint}
-                          onClick={() => stageDesign(c.pts.map((p) => ({ ...p })))}
-                        >
-                          {c.label}
-                        </button>
-                      ))}
-                    </div>
-                    <div className="row wrap" style={{ gap: 8 }}>
-                      <button
-                        className="btn sm"
-                        disabled={design.length >= DESIGN_MAX_POINTS}
-                        onClick={() => stageDesign(addDesignPoint(design.length >= 2 ? design : padCurve))}
-                      >
-                        + Add point ({design.length}/{DESIGN_MAX_POINTS})
-                      </button>
-                      <button
-                        className="btn sm ghost"
-                        title="Copy this stick's pad curve to the other stick"
-                        onClick={() => {
-                          if (!profile || !pkt) return
-                          const other = profile.sticks[which === 0 ? 1 : 0]
-                          edit(() => { stick.setCurve(other, stick.curve(pkt).map((p) => ({ ...p }))); stick.markCurveIdentity(other) })
-                        }}
-                      >
-                        Copy pad curve → other stick
-                      </button>
-                    </div>
-                    <label className="row"><input type="checkbox" checked={spline} onChange={(e) => { setSpline(e.target.checked); stageDesign(design, e.target.checked) }} />Smooth spline<Help title="Smooth spline">Uses a smooth curve between your design points, then samples the five points supported by the controller.</Help></label>
-                    <details className="disclosure"><summary>Edit exact curve points</summary><table className="tbl" style={{ marginTop: 8 }}>
-                      <thead><tr><th>#</th><th>X</th><th>Y</th><th /></tr></thead>
-                      <tbody>
-                        {design.map((p, i) => (
-                          <tr key={i}>
-                            <td className="mono">{i + 1}</td>
-                            <td><input className="input" type="number" min={0} max={255} value={p.x} onChange={(e) => { const next = design.map((q) => ({ ...q })); const lo = i > 0 ? next[i - 1].x : 0; const hi = i < next.length - 1 ? next[i + 1].x : 255; next[i].x = Math.max(lo, Math.min(hi, Math.round(Number(e.target.value) || 0))); stageDesign(next) }} /></td>
-                            <td><input className="input" type="number" min={0} max={255} value={p.y} onChange={(e) => { const next = design.map((q) => ({ ...q })); next[i].y = Math.max(0, Math.min(255, Number(e.target.value))); stageDesign(next) }} /></td>
-                            <td>
-                              <button className="btn sm ghost" disabled={design.length <= DESIGN_MIN_POINTS} title="Remove point" onClick={() => stageDesign(design.filter((_,j)=>j!==i))}>−</button>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table><div className="note" style={{ marginTop: 8 }}>
-                      <Help title="Hardware curve preview">The five quantized points written to the controller: <span className="mono">{quantized.map((q) => `${q.x}/${q.y}`).join(' · ')}</span></Help>
-                    </div></details>
                   </div>
-
-
-                  <div className="card">
-                    <div className="section-title" id="setting-controller-rate"><h3>Controller Rate</h3><Help title="Controller Rate">How fast this stick answers in Mouse mode — higher moves the cursor more per deflection. It does <strong>not</strong> change how often the pad sends inputs; that is the Polling card. Only applies while Output is Mouse. 300* stores the maximum byte value of 255; None stores the stock neutral value of 50.</Help></div>
+                </div>
+              </div>}
+              {tab==='sticks' && tuningSection==='curves' && <div className="curve-workspace">
+                <CurveEditor key={modelId + ':' + slot + ':' + which + ':' + loadId}
+                    design={design} smooth={spline} side={which} raw={modelId === 'G7ProCE'}
+                    packet={pkt} presets={AIM_CURVES}
+                    disabled={busy || locked || pureRecoveryRunning}
+                    saved={workspace.active.current && workspace.active.current.model === modelId
+                      ? parseProfile(workspace.active.current.saved,modelId).sticks[which] : undefined}
+                    reload={() => void reloadDesignFromPad()}
+                    commit={(points,smooth) => edit(() => stageCurve(pkt,points,smooth),
+                      'Edit stick response curve', { points, smooth })}
+                    copy={() => {
+                      if (!profile) return
+                      const side = 1 - which
+                      const other = profile.sticks[side]
+                      edit(() => {
+                        const module = stick.linearModule(pkt)
+                        stick.setLinearModule(other,module.en,module.type,module.rate)
+                        stick.setCurve(other,stick.curve(pkt))
+                      }, 'Copy stick response curve', { points: design, smooth: spline, side })
+                    }}/>
+              </div>}
+              {tab==='sticks' && tuningSection==='advanced' && <div className="tune-columns">
+                <div className="card">
+                    <div className="section-title" id="setting-controller-rate"><h3>Controller Rate</h3><Help title="Controller Rate">How fast this stick answers in Mouse mode — higher moves the cursor more per deflection. It does <strong>not</strong> change how often the pad sends inputs; that is the Polling card. Only applies while Output is Mouse. 255 is the maximum. None restores the default value of 50.</Help></div>
                     <div className="stack" style={{ gap: 12 }}>
                       <label className="row"><input type="checkbox" checked={outputLocks[which]} onChange={e => { const next: [boolean, boolean] = [...outputLocks]; next[which] = e.target.checked; setOutputLocks(next) }} />Lock normal stick output<Help title="Output lock">On Write, prevents this stick from using Mouse output by restoring its normal left/right stick destination. Saved on this PC; it does not change your curve or sensitivity.</Help></label>
                       <div className="row spread">
                         <div>
-                          <div style={{ fontSize: 13.5 }}>Rate — constant per pick</div>
+                          <div style={{ fontSize: 13.5 }}>Mouse sensitivity</div>
                         </div>
                         <span className="mono">stored: {stick.mouseDpi(pkt)}</span>
                       </div>
                       <div className="row wrap" style={{ gap: 8 }}>
-                        {[{ rate: null as number | null, label: 'None' }, ...[100, 150, 200, 250, 300].map((rate) => ({ rate: rate as number | null, label: `${rate}${rate > 255 ? '*' : ''}` }))].map((opt) => {
+                        {[{ rate: null as number | null, label: 'None' }, ...[100, 150, 200, 250, 255].map((rate) => ({ rate: rate as number | null, label: `${rate}${rate > 255 ? '*' : ''}` }))].map((opt) => {
                           const wire = opt.rate === null ? 50 : Math.min(opt.rate, 255)
                           const active = stick.mouseDpi(pkt) === wire
                           return (
@@ -1912,59 +1994,11 @@ export function AppContent(): JSX.Element {
                       </div>
                     </div>
                   </div>
-
-
-                  <div className="card">
-                    <div className="section-title" id="setting-shape"><h3>Shape</h3><Help title="Shape">Round and square control diagonal reach. Linear full range also resets deadzones, output limits, curve and axis balance. Linear keeps processing enabled. PureRaw clears a firmware processing flag but does not reliably bypass every stage. PureRaw Deadzone (Processing) keeps processing enabled and neutralizes only the curve; selecting another shape enables processing again. Calibration and game sensitivity may still affect behavior.</Help></div>
-                    <div className="stack" style={{ gap: 8 }}>
-                      {(
-                        [
-                          { name: 'Round diagonals', hint: 'Uses a round diagonal boundary: the stick reaches a circular edge instead of extending into square corners. Your current deadzones and response curve are kept.' },
-                          { name: 'Square gate', hint: 'Allows full X and Y output together at the corners. Diagonal magnitude can exceed a circular gate; your current deadzones and response curve are kept.' },
-                          { name: 'Linear full range (1:1)', hint: 'Resets deadzones, output limits, curve and axis balance for linear full-range response. Stick processing stays enabled. Calibration and game settings still apply.' },
-                          { name: 'PureRaw Deadzone (Processing)', hint: 'Keeps processing enabled with a neutral response curve. Preserves deadzones, anti-deadzones, gate, axis balance, mapping and all unrelated settings.' },
-                          { name: 'PureRaw', hint: 'Clears the processing-enable flag while preserving stored tuning. Firmware may still apply deadzones and anti-deadzones. Reconnecting can cap output at about 20%; Auto reapply uses the tested Square-to-PureRaw recovery sequence.' }
-                        ] as const
-                      ).map((s) => {
-                        const isRaw = stick.isRawLinear(pkt)
-                        const isSquare = stick.enabled(pkt) && stick.squareGate(pkt) && !isRaw
-                        const isRound = stick.enabled(pkt) && !stick.squareGate(pkt)
-                        const active = (s.name === 'Round diagonals' && isRound) || (s.name === 'Square gate' && isSquare) || (s.name === 'Linear full range (1:1)' && isRaw) || (s.name === 'PureRaw Deadzone (Processing)' && stick.enabled(pkt) && stick.isIdentityCurve(pkt) && !isRaw) || (s.name === 'PureRaw' && !stick.enabled(pkt))
-                        return (
-                          <div key={s.name} className="shape-choice"><button
-                            className={`btn sm${active ? ' primary' : ' ghost'}`}
-                            title={s.hint}
-                            onClick={() => {
-                              edit(() => {
-                                if (s.name === 'Linear full range (1:1)') {
-                                  stick.applyRawLinear(pkt)
-                                } else if (s.name === 'PureRaw Deadzone (Processing)') {
-                                  applyPureRawProcessing(pkt)
-                                } else if (s.name === 'PureRaw') {
-                                  stick.setEnabled(pkt, false)
-                                } else {
-                                  stick.setEnabled(pkt, true)
-                                  stick.setSquareGate(pkt, s.name === 'Square gate')
-                                }
-                              })
-                              if(s.name === 'PureRaw Deadzone (Processing)')syncDesignFromCopy()
-                            }}
-                          >
-                            {s.name}{s.name.startsWith('PureRaw') && ' (Experimentals)'}
-                          </button><Help title={s.name}>{s.hint}</Help>{s.name==='PureRaw'&&<PureRawReconnect/>}</div>
-                        )
-                      })}
-                    </div>
-                  </div>
-
-                  <div className="card" style={{ borderColor: 'var(--bad)' }}>
-                    <div className="section-title"><h3>Reset everything</h3><Help title="Reset everything">Returns every byte this app can write to stock neutral — both sticks (deadzone, curve, flips, gate, axis, mouse rate, outputs), outer unlimited, 12-bit, 8K polling, RC off. Names, triggers, buttons and macros are untouched. Then Write to apply.</Help></div>
-                    <button
-                      className="btn danger"
-                      style={{ width: '100%', padding: '14px', fontSize: 15, fontWeight: 700, letterSpacing: '0.08em', marginTop: 10 }}
-                      onClick={() => {
+                <div className="card reset-settings">
+                    <div className="section-title"><h3>Reset stick settings</h3><Help title="Reset stick settings">Restore both sticks to linear response, 5% inner deadzone, round gate, balanced axes and normal outputs. Set 12-bit resolution and neutral RC levels. Button bindings, triggers and macros stay unchanged.</Help></div>
+                    <button className="btn ghost" onClick={() => {
                         if (!profile || !fd) return
-                        if (!window.confirm('Reset EVERYTHING this app controls to stock neutral?\n\nBoth sticks, outer, detail, polling, RC. Names, triggers, buttons and macros are kept.')) return
+                        if (!window.confirm('Reset both sticks, bit depth and RC settings'+(rates.some(o=>o.gear===5)?', and set polling to 8,000 Hz':'')+'? Review the changes before writing.')) return
                         edit(() => {
                           profile.sticks.forEach((s, i) => {
                             stick.setDeadzone(s, { begin: 50, end: 1000, beginAnti: 0, endAnti: 1000 })
@@ -1979,118 +2013,45 @@ export function AppContent(): JSX.Element {
                             stick.setMapped(s, true)
                           })
                           fun.extend.setStickResolutionBits(fd, 12)
-                          fun.extend.setReportRateGear(fd, 5)
+                          if (rates.some(o=>o.gear===5)) fun.extend.setReportRateGear(fd, 5)
                           fun.extend.setLsAntiJitter(fd, 11)
                           fun.extend.setRsAntiJitter(fd, 11)
                         })
-                        syncDesignFromCopy()
-                        setMsg('Everything reset to stock neutral — Write to apply it to the pad.')
+                        setMsg('Stick settings staged. Review changes before writing.')
                       }}
                     >
-                      RESET EVERYTHING
+                      Reset stick settings
                     </button>
                   </div>
-
-                </div>
-              </div>
-              )}
+              </div>}
               {tab === 'sticks' && tuningSection === 'triggers' && modelId === 'G7ProCE' && <section id="setting-triggers" className="workspace-section"><div className="workspace-heading"><h3>{which === 0 ? 'Left' : 'Right'} trigger</h3><KeyIcon value={which ? 20 : 19} /></div><TriggerTuning key={`triggers:${slot}:${loadId}`} side={which} profile={profile} edit={edit} busy={busy} /></section>}
               {tab === 'sticks' && tuningSection === 'device' && (
               <>
-                <div className="workspace-heading"><h3>Device</h3><span>Controller-wide settings</span></div>
-                <ControllerPreview originalAvailable={modelId === 'G7ProCE'} />
-              <div className="two" style={{ alignItems: 'start' }}>
-                <div className="stack" style={{ gap: 16 }}>
-                  <div className="card">
-                    <span id="setting-polling"/><SectionTitle title="Polling rate">Select the controller's report-rate gear. Rate labels are vendor claims; use Lab to measure reports received by the computer. The 2K option is inferred and has no confirmed vendor label.</SectionTitle>
-                    <div className="row wrap" style={{ gap: 8, margin: '10px 0' }}>
-                      {rates.filter((o) => o.hz >= 1000).map((o) => (
-                        <button
-                          key={o.gear}
-                          className={`btn sm${fun.extend.reportRateGear(fd) === o.gear ? ' primary' : ' ghost'}`}
-                          title={o.confirmed ? `gear ${o.gear}` : `gear ${o.gear} (inferred — no vendor label)`}
-                          onClick={() => edit(() => fun.extend.setReportRateGear(fd, o.gear))}
-                        >
-                          {o.hz >= 1000 ? `${o.hz / 1000}K` : `${o.hz} Hz`}{o.confirmed ? '' : '*'}
-                        </button>
-                      ))}
+                <div className="device-settings">
+                  {rates.length>0 && <section className="card" id="setting-polling">
+                    <SectionTitle title="Polling rate">Select a documented report rate. The target may differ from the actual rate received by the computer.</SectionTitle>
+                    <p className="readout"><strong>{gearHz ? gearHz.toLocaleString()+' Hz' : 'Unknown'}</strong><span>Polling target</span></p>
+                    <div className="device-choices" role="group" aria-label="Polling rate in Hz">
+                      {rates.map(o=><button key={o.gear} aria-pressed={gear===o.gear}
+                        className={'btn sm '+(gear===o.gear?'primary':'ghost')}
+                        onClick={()=>edit(()=>fun.extend.setReportRateGear(fd,o.gear))}>
+                        {o.hz>=1000 ? o.hz/1000+'K' : String(o.hz)}
+                      </button>)}
                     </div>
-                    <div className="row spread">
-                      <span className="label">Gear: {fun.extend.reportRateGear(fd)}</span>
+                  </section>}
+                  <section className="card" id="setting-resolution">
+                    <SectionTitle title="Stick bit depth">Select the output setting for both sticks. Actual precision depends on the controller and input path.</SectionTitle>
+                    <p className="readout"><strong>{resInfo.standard ? resInfo.levels.toLocaleString() : 'Unsupported'}</strong>
+                      <span>{resInfo.standard?'Nominal levels per axis':'Choose 8–12 bits to replace this setting.'}</span></p>
+                    <div className="device-choices" role="group" aria-label="Stick bit depth">
+                      {STICK_RESOLUTION_OPTIONS.map(o=><button key={o.bits} aria-pressed={resBits===o.bits}
+                        className={'btn sm '+(resBits===o.bits?'primary':'ghost')}
+                        onClick={()=>edit(()=>fun.extend.setStickResolutionBits(fd,o.bits))}>
+                        {o.bits}-bit
+                      </button>)}
                     </div>
-                    <div className="row wrap" style={{ gap: 8, marginTop: 8 }}>
-                      {rates.filter((o) => o.hz < 1000).map((o) => (
-                        <button
-                          key={o.gear}
-                          className={`btn sm${fun.extend.reportRateGear(fd) === o.gear ? ' primary' : ' ghost'}`}
-                          title={`gear ${o.gear}`}
-                          onClick={() => edit(() => fun.extend.setReportRateGear(fd, o.gear))}
-                        >
-                          {o.hz} Hz
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-
-                  <div className="card">
-                    <span id="setting-resolution"/><SectionTitle title="Bit depth — 8–24">8–12 are standard settings. Higher values are experimental firmware requests and may be ignored or produce unusual quantisation. A setting label does not prove sensor resolution. Use Lab → Bit-depth verification to compare vendor original-axis data and XInput output.</SectionTitle>
-                    <p className="hint">Anything above 12 is a gimmick, but people want the options so they stay</p>
-                    <div className="row wrap" style={{ gap: 8, margin: '10px 0' }}>
-                      {STICK_RESOLUTION_OPTIONS.map((o) => (
-                        <button
-                          key={o.bits}
-                          className={`btn sm${resBits === o.bits ? ' primary' : ' ghost'}`}
-                          onClick={() => edit(() => fun.extend.setStickResolutionBits(fd, o.bits))}
-                        >
-                          {o.bits}-bit
-                        </button>
-                      ))}
-                      {EXTENDED_BITS.map((bits) => (
-                        <button
-                          key={bits}
-                          className={`btn sm${resWire === bitsToWireRaw(bits) ? ' primary' : ' ghost'}`}
-                          title="Experimental firmware request. Measure output in Lab before keeping it."
-                          onClick={() => edit(() => fun.extend.setStickResolution(fd, bitsToWireRaw(bits)))}
-                        >
-                          {bits}-bit*
-                        </button>
-                      ))}
-                    </div>
-                    <div className="row" style={{ gap: 8, marginTop: 8 }}>
-                      <input
-                        className="input"
-                        style={{ width: 90 }}
-                        type="number"
-                        min={8}
-                        max={12}
-                        step={1}
-                        placeholder="8–12"
-                        value={bitCustom}
-                        onChange={(e) => setBitCustom(e.target.value)}
-                      />
-                      <button
-                        className="btn sm"
-                        onClick={() => {
-                          const b = Number(bitCustom)
-                          if (!Number.isFinite(b)) return
-                          edit(() => fun.extend.setStickResolutionBits(fd, Math.max(8, Math.min(12, Math.round(b)))))
-                          setBitCustom('')
-                        }}
-                      >
-                        Set custom bits
-                      </button>
-                    </div>
-                    {!resInfo.standard && (
-                      <div className="note bad" style={{ marginTop: 8 }}>
-                        Experimental setting · wire {resInfo.wire}
-                      </div>
-                    )}
-                  </div>
-
-
+                  </section>
                 </div>
-              </div>
               </>
               )}
             </>
@@ -2110,7 +2071,7 @@ export function AppContent(): JSX.Element {
           )}
           {tab === 'profiles' && (
             <ProfilesPage>
-              <ProfilesPanel connected={connected} activeSlot={info?.currentProfile ?? null} locked={locked} modelId={modelId} modelLen={modelLen} dumpLength={model?.dumpLength ?? 0} modelName={model?.marketingName ?? null} />
+              <ProfilesPanel key={panelDevice+modelId} writeManaged={writeManaged} connected={connected} activeSlot={info?.currentProfile ?? null} locked={locked} modelId={modelId} modelLen={modelLen} dumpLength={model?.dumpLength ?? 0} modelName={model?.marketingName ?? null} />
             </ProfilesPage>
           )}
           {tab === 'calibrate' && calibrationView === 'guided' && (
@@ -2136,7 +2097,7 @@ export function AppContent(): JSX.Element {
             info={info}
             context={
               profile && fd
-                ? 'Now editing P' + slot + ': set ' + gearHz.toLocaleString() + ' Hz (gear ' + gear + ') · ' + resolutionLabel + '. This is the edited profile; it may differ from the running slot.'
+                ? 'Editing P' + slot + ' · ' + (gearHz ? gearHz.toLocaleString()+' Hz' : 'Unconfirmed polling rate') + ' · ' + resolutionLabel + '. This is the edited profile; it may differ from the running slot.'
                 : 'Connect and load a slot to record the target settings alongside your measurements.'
             }
           />
@@ -2147,6 +2108,7 @@ export function AppContent(): JSX.Element {
             mouseRate={tab === 'steam' ? vMouse : profile && stick.mouseDpi(profile.sticks[1]) !== 50 ? stick.mouseDpi(profile.sticks[1]) : null}
             fittedK={tab === 'steam' ? fitCurveExponent(vDesign) : profile ? fitCurveExponent(stick.curve(profile.sticks[1])) : null}
           />}
+          </>}
         </div>
       </main>
     </div>

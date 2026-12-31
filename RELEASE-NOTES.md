@@ -1,3 +1,11 @@
-Fixed a-lot of broken features, cleaned up UI, this is the first of a few updates going out this week and is just to get you guys into a usable updated state.
+(Took out everything above 12bit as it was placebo and clamped to 12bit regardless.)
 
-stick.adderall.pro will be going live today as well!
+## Firmware coming soon
+
+I’m working on my own take on RC Filtering, similar to the Marius Expander. The goal is to bring it back without adding jitter or noise and keep it within game rules. I’m aiming for next week, but the timing could change.
+
+## For now
+
+- Updated the UI across desktop and web.
+- Removed placebo options that appeared across all controllers. The stick bit-depth selector now shows only the supported 8–12 bit range.
+- Rechecked the math by hand and corrected the stick resolution calculations.

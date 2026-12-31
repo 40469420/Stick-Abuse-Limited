@@ -25,6 +25,8 @@ export function comparePrecision(base: PrecisionPair, test: PrecisionPair): Arra
       return { verdict: 'Inconclusive', reason: 'Repeat with still rest captures and wider, comparable slow sweeps on this axis.' }
     const finer = t.stepP10 < b.stepP10 && t.lattice < b.lattice
     const noisier = tr.rms > br.rms * 1.5 + 1
+    if (t.stepP10 >= b.stepP10*2 && t.stepMedian && b.stepMedian && t.stepMedian >= b.stepMedian*2 && t.unique < b.unique*.75)
+      return { verdict:'Coarser reported output', reason:'The lower and median code gaps at least doubled while distinct outputs decreased. Repeat at matched sweep speed.' }
     if (noisier) return { verdict: 'Additional noise observed', reason: finer ? 'Smaller output steps also appeared, but rest noise increased. Usable precision is not established.' : 'Rest noise increased without consistent evidence of finer output steps.' }
     if (finer) return { verdict: 'Finer reported output', reason: 'Both the lower step percentile and output-code lattice became finer. Repeat the test; interpolation and noise can still explain extra codes.' }
     if (b.stepP10 === t.stepP10 && b.lattice === t.lattice) return { verdict: 'No measurable change', reason: 'Observed step spacing and code lattice stayed the same. This does not prove the setting is ignored in every condition.' }

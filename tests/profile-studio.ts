@@ -44,3 +44,38 @@ assert.equal(samples.add([NaN,0,0,0],false),false)
 samples.reset(true);assert.equal(samples.suggestions()[0].end,1000);assert.equal(samples.suggestions()[0].begin,15,'retrying the sweep retains measured rest')
 samples.reset(false);samples.add([.001,0,.001,0],false);assert.equal(samples.suggestions()[0].begin,6,'retrying rest discards a previous disturbed capture')
 console.log('Profile studio: immutable full-byte history, branch restoration, designer state, named-card validation, SVG escaping, wizard preservation and measured suggestions passed.')
+
+import { settingsDiff, revertSetting } from '../src/shared/profile-diff'
+import * as workspaceTools from '../src/shared/profile-studio'
+import { GEOMETRIES as layouts, parseProfile as readPackets, serializeProfile as packBytes } from '../src/shared/profile'
+import { stageCurve as stageDesign } from '../src/shared/curve-staging'
+import strict from 'node:assert/strict'
+for (const model of ['G7ProCE','G7ProS','T3CE']) {
+  const layout=layouts[model], clean=new Uint8Array(layout.total)
+  const all=settingsDiff(clean,clean.map(()=>1),model)
+  const offsets=all.flatMap(c=>Array.from({length:c.end-c.start},(_,i)=>i+c.start))
+  strict.equal(new Set(offsets).size,layout.total)
+  strict.equal(offsets.length,layout.total)
+  const updated=clean.slice()
+  updated[layout.sticks.offset+6]=100
+  updated[layout.funOffset+14]=3
+  const changes=settingsDiff(clean,updated,model)
+  strict.equal(changes.length,2)
+  const reverted=revertSetting(clean,updated,model,changes.find(c=>c.field==='Polling gear')!)
+  strict.equal(reverted[layout.funOffset+14],0)
+  strict.equal(reverted[layout.sticks.offset+6],100)
+}
+{
+  const profile=readPackets(new Uint8Array(1070),'G7ProCE')
+  const design=[{x:0,y:0},{x:42,y:110},{x:255,y:255}]
+  stageDesign(profile.sticks[0],design,true)
+  const data=packBytes(profile)
+  const preset=workspaceTools.createCard(data,'G7ProCE','Curve test','',{designs:[design,[]],smoothing:[true,false]})
+  strict.deepEqual(workspaceTools.parseCard(JSON.stringify(preset)).curves?.designs[0],design)
+  strict.equal(preset.curves?.smoothing?.[0],true)
+  const timeline=new workspaceTools.ProfileHistory(workspaceTools.initialSnapshot(data,'G7ProCE'))
+  for(let i=1;i<300;i++){data[100]=i;timeline.record(workspaceTools.initialSnapshot(data,'G7ProCE'),'Move')}
+  strict.equal(timeline.points.length,250)
+  strict.equal(timeline.undoTarget,248)
+  strict.equal(timeline.points[0].parent,null)
+}

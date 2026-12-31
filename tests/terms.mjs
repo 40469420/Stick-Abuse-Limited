@@ -1,22 +1,39 @@
 import assert from 'node:assert/strict'
-import { build } from 'esbuild'
-const result = await build({entryPoints:['src/renderer/TermsGate.tsx'],bundle:true,platform:'node',format:'cjs',write:false,jsx:'automatic',plugins:[{name:'terms-test-hooks',setup(b){b.onResolve({filter:/^react(?:\/jsx-runtime)?$/},args=>({path:args.path,namespace:'mock'}));b.onLoad({filter:/.*/,namespace:'mock'},args=>({contents:args.path==='react'?`export const useState=v=>globalThis.__terms.state(v); export const useRef=v=>globalThis.__terms.ref(v); export const useEffect=()=>{};`:`export const Fragment='fragment';export const jsx=(type,props)=>({type,props});export const jsxs=jsx;`,loader:'js'}))}}]})
-const module={exports:{}};new Function('module','exports',result.outputFiles[0].text)(module,module.exports)
-const {TermsGate}=module.exports
-const realStorage=globalThis.localStorage
-let stored=null, fail=false, slots=[],index=0
-globalThis.localStorage={getItem:()=>stored,setItem:(key,value)=>{if(fail)throw Error('blocked');stored=value}}
-globalThis.__terms={state(initial){const i=index++;if(!(i in slots))slots[i]=typeof initial==='function'?initial():initial;return [slots[i],v=>{slots[i]=v}]},ref(value){const i=index++;return slots[i]??(slots[i]={current:value})}}
-function render(){index=0;return TermsGate({children:'APP CONTROLS'})}
-function nodes(n){if(!n||typeof n!=='object')return [];return [n,...[n.props?.children].flat(Infinity).flatMap(nodes)]}
-function button(tree){return nodes(tree).find(n=>n.type==='button'&&n.props.children==='I understand and accept')}
-try{
-let tree=render();assert(!nodes(tree).some(n=>n.props?.children==='APP CONTROLS'));assert.equal(button(tree).props.disabled,true)
-button(tree).props.onClick();assert.equal(stored,null)
-nodes(tree).find(n=>n.type==='input').props.onChange({target:{checked:true}});tree=render();assert.equal(button(tree).props.disabled,false);assert(!nodes(tree).some(n=>n.type==='aside'))
-fail=true;button(tree).props.onClick();tree=render();assert.equal(stored,null);assert(nodes(tree).some(n=>n.props?.role==='alert'))
-fail=false;button(tree).props.onClick();assert.equal(stored,'accepted');assert.equal(render().props.children,'APP CONTROLS')
-slots=[];assert.equal(render().props.children,'APP CONTROLS')
-stored='invalid';slots=[];tree=render();assert.equal(tree.props.className,'terms-backdrop')
-console.log('First-run terms: controls blocked, checkbox required, immediate acceptance, storage failure and persisted acceptance passed.')
-}finally{globalThis.localStorage=realStorage;delete globalThis.__terms}
+import {build} from 'esbuild'
+import {createRequire} from 'node:module'
+process.env.NODE_ENV='production'
+const require=createRequire(import.meta.url)
+const {createElement}=require('react')
+const {renderToStaticMarkup}=require('react-dom/server')
+const result=await build({stdin:{contents:"export {WhatsNew,shouldShowChanges,rememberVersion} from './src/renderer/WhatsNew';export {default as App} from './src/renderer/App';export {RcFilters} from './src/renderer/RcFilters';export {Packet} from './src/shared/profile'",resolveDir:process.cwd()},bundle:true,platform:'node',format:'cjs',write:false,jsx:'automatic',external:['react','react-dom'],loader:{'.png':'dataurl','.webp':'dataurl','.svg':'dataurl','.mp4':'dataurl','.md':'text'}})
+const m={exports:{}}
+new Function('module','exports','require',result.outputFiles[0].text)(m,m.exports,require)
+const {App,RcFilters,Packet,WhatsNew,shouldShowChanges,rememberVersion}=m.exports
+globalThis.window={location:{hash:''}}
+globalThis.document={documentElement:{}}
+globalThis.getComputedStyle=()=>({getPropertyValue:()=> '#adbaff'})
+const app=renderToStaticMarkup(createElement(App))
+assert.match(app,/Main navigation/)
+assert.doesNotMatch(app,/terms-backdrop|Before you tune|First — read this/)
+const rc=renderToStaticMarkup(createElement(RcFilters,{fd:new Packet(new Uint8Array(64)),edit:()=>{},connected:true,busy:false,dirty:false,slot:1,firmware:'demo',bytes:new Uint8Array(1070)}))
+assert.match(rc,/<fieldset class="rc-controls" aria-label="RC filter controls">/)
+assert.doesNotMatch(rc,/rc-disclaimer|rc-controls-locked|I understand Machi/)
+assert.match(rc,/Background protection/)
+console.log('Direct entry: fresh startup and unlocked RC controls passed.')
+
+const seen = new Map()
+globalThis.localStorage = {getItem:key=>seen.get(key)??null,setItem:(key,value)=>seen.set(key,value)}
+assert(shouldShowChanges(), 'first launch includes users without any earlier settings')
+seen.set('sticklabs.changelog.4.1.0','seen')
+assert(shouldShowChanges(), 'an earlier release does not suppress the new changelog')
+rememberVersion()
+assert(!shouldShowChanges(), 'repeat launches skip the changelog')
+assert.match(app,/What’s new/)
+const release=renderToStaticMarkup(createElement(WhatsNew,{dismiss:()=>{}}))
+assert.match(release,/aria-labelledby="release-heading"/)
+assert(release.includes(require('../package.json').version))
+assert(!release.includes('## '))
+delete globalThis.localStorage
+assert(shouldShowChanges(), 'blocked storage must not hide the update')
+rememberVersion()
+console.log('Changelog: first launch, upgrade, repeat launch, manual access and blocked storage passed.')

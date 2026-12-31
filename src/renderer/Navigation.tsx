@@ -1,7 +1,8 @@
-export type Page = 'sticks' | 'calibrate' | 'bindings' | 'macros' | 'simulated' | 'profiles' | 'lab' | 'steam' | 'marius' | 'rc' | 'firmware'
+export type Page = 'home' | 'sticks' | 'calibrate' | 'bindings' | 'macros' | 'simulated' | 'profiles' | 'lab' | 'steam' | 'marius' | 'rc' | 'firmware'
 
 const groups: Array<{ label: string; items: Array<{ page: Page; label: string; icon: string }> }> = [
   { label: 'Controller', items: [
+    { page: 'home', label: 'Home', icon: 'M3 10 12 3l9 7v11h-6v-7H9v7H3z' },
     { page: 'sticks', label: 'Tuning', icon: 'M4 7h16M4 17h16M8 4v6M16 14v6' },
     { page: 'bindings', label: 'Bindings', icon: 'M4 5h6v6H4zM14 5h6v6h-6zM4 15h6v6H4zM14 15h6v6h-6z' },
     { page: 'macros', label: 'Macros', icon: 'm9 5 11 7-11 7zM4 5v14' },
@@ -18,14 +19,15 @@ const groups: Array<{ label: string; items: Array<{ page: Page; label: string; i
   ] }
 ]
 
-export function Navigation({ page, onChange }: { page: Page; onChange: (page: Page) => void }): JSX.Element {
-  return <nav className="nav" aria-label="Main navigation">{groups.map(group => <div className="nav-group" key={group.label}>
+export function Navigation({ page, onChange, hidden = [], simulated }: { hidden?: readonly Page[]; simulated?: boolean; page: Page; onChange: (page: Page) => void }): JSX.Element {
+  return <nav className="nav" aria-label="Main navigation">{groups.map(group => ({...group,items:group.items.filter(item=>!hidden.includes(item.page))})).filter(group=>group.items.length>0).map(group => <div className="nav-group" key={group.label}>
     <h4>{group.label}</h4>
     {group.items.map(item => {
       const selected = item.page === page || (item.page === 'lab' && ['steam', 'marius'].includes(page))
       return <button key={item.page} className={`nav-item${selected ? ' active' : ''}`} aria-current={selected ? 'page' : undefined} onClick={() => onChange(item.page)}>
         <svg className="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={item.icon} /></svg>
         <span>{item.label}</span>
+        {item.page==='simulated' && simulated !== undefined && <small className="sim-state" data-running={simulated}>{simulated?'ON':'OFF'}</small>}
       </button>
     })}
   </div>)}</nav>
