@@ -25,14 +25,13 @@ export function QuitWarning(): JSX.Element | null {
       if (buttons.length) buttons[(buttons.indexOf(document.activeElement as HTMLButtonElement) + (event.shiftKey ? buttons.length - 1 : 1)) % buttons.length]?.focus()
     }
   }}>
-    <section className="rc-disclaimer quit-warning" role="alertdialog" aria-modal="true" aria-labelledby="quit-warning-title" aria-describedby="quit-warning-detail">
-      <h2 id="quit-warning-title">RC's enabled!!!</h2>
-      <p className="quit-warning-question">Would you like to reset them before quitting</p>
+    <section className="card quit-warning" role="dialog" aria-modal="true" aria-labelledby="quit-warning-title" aria-describedby="quit-warning-detail">
+      <h2 id="quit-warning-title">Reset RC filters before quitting?</h2>
       <p id="quit-warning-detail">{prompt.detail}</p>
       {error && <p role="alert" className="note warn">{error}</p>}
       <div className="row" style={{ gap: 14 }}>
-        <button ref={first} className="btn rc-acknowledge" disabled={working} onClick={() => void choose(true)}>{working ? 'Checking / resetting…' : 'Yes'}</button>
-        <button className="btn ghost" disabled={working} onClick={() => void choose(false)}>No</button>
+        <button ref={first} className="btn primary" disabled={working} onClick={() => void choose(true)}>{working ? 'Checking / resetting…' : 'Reset and quit'}</button>
+        <button className="btn ghost" disabled={working} onClick={() => void choose(false)}>Keep settings and quit</button>
       </div>
     </section>
   </div>

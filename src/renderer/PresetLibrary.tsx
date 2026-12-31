@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { MODELS } from '@shared/models'
-import { cardSvg, createCard, exportPresetLibrary, parsePresetImport, PRESETS_KEY, profileFields, validateCard, type ProfileCard } from '@shared/profile-studio'
+import { cardSvg, createCard, exportPresetLibrary, parsePresetImport, PRESETS_KEY, profileFields, validateCard, type CurveData, type ProfileCard } from '@shared/profile-studio'
 import { cardFromHash, downloadCardPng, downloadFile, profileFilename, profileLink } from './profile-sharing'
 
-type Props = { bytes: Uint8Array | null; model: string; locked: boolean; apply: (bytes: Uint8Array, label: string) => void }
-export function PresetLibrary({ bytes, model, locked, apply }: Props): JSX.Element {
+type Props = { curves?: CurveData; bytes: Uint8Array | null; model: string; locked: boolean; apply: (bytes: Uint8Array, label: string, curves?: CurveData) => void }
+export function PresetLibrary({ curves, bytes, model, locked, apply }: Props): JSX.Element {
   const [library, setLibrary] = useState<{ cards: ProfileCard[]; error: string }>(() => {
     try {
       const saved = JSON.parse(localStorage.getItem(PRESETS_KEY) ?? '[]')
@@ -45,7 +45,7 @@ export function PresetLibrary({ bytes, model, locked, apply }: Props): JSX.Eleme
         if (preview?.id === editing) setPreview(next)
         setEditing(null); setMessage('Preset renamed. Its profile bytes are unchanged.')
       } else {
-        if (!bytes || !store([...library.cards, createCard(bytes, model, name, description)])) return
+        if (!bytes || !store([...library.cards, createCard(bytes, model, name, description, curves)])) return
         setMessage('Named preset saved on this device.')
       }
       setName(''); setDescription('')
@@ -95,7 +95,7 @@ export function PresetLibrary({ bytes, model, locked, apply }: Props): JSX.Eleme
     <div className="preset-grid">{visible.map(card => <article className="preset-card" key={card.id}>
       <span className="label">{MODELS.find(item => item.id === card.model)?.marketingName ?? card.model}</span><h4>{card.name}</h4><p>{card.description || 'No description'}</p><p className="hint">{summary(card)}</p>
       <div className="row wrap">
-        <button className="btn primary sm" disabled={locked || !bytes || card.model !== model} onClick={() => apply(Uint8Array.from(card.bytes), `Load preset: ${card.name}`)}>Load preset</button>
+        <button className="btn primary sm" disabled={locked || !bytes || card.model !== model} onClick={() => apply(Uint8Array.from(card.bytes), `Load preset: ${card.name}`, card.curves)}>Load preset</button>
         <button className="btn ghost sm" onClick={() => { setEditing(card.id); setName(card.name); setDescription(card.description); form.current?.focus(); form.current?.scrollIntoView({ block: 'center', behavior: 'smooth' }) }}>Rename</button>
         <button className="btn ghost sm" onClick={() => { const copy = { ...card, id: crypto.randomUUID(), name: (card.name.slice(0, 73) + ' (copy)').slice(0, 80), bytes: [...card.bytes] }; if (store([...library.cards, copy])) setMessage('Preset duplicated. Rename the copy to make it your own.') }}>Duplicate</button>
         <button className="btn ghost sm" onClick={() => downloadFile(profileFilename(card.name) + '.stickprofile.json', JSON.stringify(card, null, 2), 'application/json')}>Export JSON</button>

@@ -1,18 +1,37 @@
-import {SectionTitle} from './Help'
 import {usePreviewSample} from './TuningPreviews'
 import {sensorWords,signedAxis} from '@shared/ui-preview'
-export function ControllerPreview({originalAvailable}:{originalAvailable:boolean}):JSX.Element{
- const live=usePreviewSample(),keys=originalAvailable&&live?live.recordKeys??[]:[],imu=originalAvailable&&live?.imuBytes?sensorWords(live.imuBytes):[]
- const down=(codes:number[]):boolean=>codes.some(k=>keys.includes(k))
- const fill=(codes:number[]):string=>down(codes)?'var(--accent)':'var(--bg-2)'
- const button=(x:number,y:number,label:string,codes:number[],r=17):JSX.Element=><g key={label}><circle cx={x} cy={y} r={r} fill={fill(codes)} stroke={down(codes)?'var(--accent)':'var(--line-2)'}/><text x={x} y={y+4} textAnchor="middle" fontSize="11" fill={down(codes)?'var(--on-accent,var(--text))':'var(--text)'}>{label}</text></g>
- const stick=(x:number,y:number,label:string,a:number|undefined,b:number|undefined,key:number):JSX.Element=><g><circle cx={x} cy={y} r="43" fill="var(--bg-2)" stroke={down([key])?'var(--accent)':'var(--line-2)'} strokeWidth="2"/><path d={`M${x-36} ${y}h72M${x} ${y-36}v72`} stroke="var(--line)"/>{a!==undefined&&b!==undefined&&<circle cx={x+signedAxis(a)*32} cy={y+signedAxis(b)*32} r="8" fill="var(--violet)"/>}<text x={x} y={y+59} textAnchor="middle" fill="var(--text-2)" fontSize="11">{label} {a===undefined||b===undefined?'—':`${signedAxis(a).toFixed(2)} / ${signedAxis(b).toFixed(2)}`}</text></g>
- return <section className="card controller-live"><SectionTitle title="Live controller">Stick dots and trigger bars use the controller's reported output. Button highlights use its original-button report on the identified G7 Pro 8K, independent of bindings. Original axes and sensor words appear below when available. Sensor words use the OBS report layout in big-endian order, with no angle estimation. Open Gyro for byte-order and plot controls. This view is read-only and clears when reports stop.</SectionTitle><svg viewBox="0 0 720 385" role="img" aria-label="Live controller layout">{[0,1].map(side=>{const x=side?485:145,value=live?(side?live.rt:live.lt)/255:null;return <g key={side}><rect x={x} y="12" width="90" height="25" rx="9" fill="var(--bg-2)" stroke="var(--line-2)"/><rect x={x} y="12" width={(value??0)*90} height="25" rx="9" fill="var(--accent)"/><text x={x+45} y="55" textAnchor="middle" fill="var(--text-2)" fontSize="12">{side?'RT':'LT'} {value===null?'—':`${(value*100).toFixed(1)}%`}</text><rect x={x-5} y="65" width="100" height="22" rx="8" fill={fill([side?6:5])} stroke="var(--line-2)"/><text x={x+45} y="80" textAnchor="middle" fontSize="10" fill="var(--text)">{side?'RB':'LB'}</text></g>})}
- {stick(198,154,'LS',live?.lx,live?.ly,7)}{stick(448,245,'RS',live?.rx,live?.ry,8)}
- {button(552,128,'Y',[12])}{button(582,158,'B',[10])}{button(522,158,'X',[11])}{button(552,188,'A',[9])}
- {[[263,205,'↑',[1,40,41]],[263,255,'↓',[2,42,43]],[238,230,'←',[3,40,42]],[288,230,'→',[4,41,43]]].map(([x,y,label,codes])=>button(Number(x),Number(y),String(label),codes as number[],16))}
- {button(309,135,'View',[14],15)}{button(411,135,'Menu',[15],15)}{button(360,100,'Home',[13],17)}{button(360,281,'Cap',[16],14)}
- <g><circle cx="360" cy="205" r="31" fill="var(--bg-2)" stroke="var(--line-2)"/><path d="M334 205H386M360 179V231" stroke="var(--line)"/>{imu.length===6&&<circle cx={360+Math.max(-1,Math.min(1,imu[2]/2048))*25} cy={205+Math.max(-1,Math.min(1,imu[0]/2048))*25} r="5" fill="var(--violet)"/>}<text x="360" y="251" textAnchor="middle" fill="var(--text-2)" fontSize="10">Raw gyro X/Z</text></g>
- {[[182,'L4',17],[245,'L5',31],[475,'R5',32],[538,'R4',18]].map(([x,label,key])=><g key={label}><rect x={Number(x)-22} y="305" width="44" height="20" rx="5" fill={fill([Number(key)])} stroke="var(--line-2)"/><text x={Number(x)} y="319" textAnchor="middle" fontSize="10" fill="var(--text)">{label}</text></g>)}
- <text x="360" y="368" textAnchor="middle" fontSize="12" fill="var(--text-2)">{live?'Live controller reports':'Waiting for controller reports'}</text></svg><div className="controller-readouts">{originalAvailable&&<><div><span className="label">Original LS</span><span className="mono">{live?.centerRaw?`${live.centerRaw.lx.toFixed(3)} / ${live.centerRaw.ly.toFixed(3)}`:'—'}</span></div><div><span className="label">Original RS</span><span className="mono">{live?.centerRaw?`${live.centerRaw.rx.toFixed(3)} / ${live.centerRaw.ry.toFixed(3)}`:'—'}</span></div><div><span className="label">Gyro XYZ · counts</span><span className="mono">{imu.length?imu.slice(0,3).join(' / '):'—'}</span></div><div><span className="label">Accel XYZ · counts</span><span className="mono">{imu.length?imu.slice(3).join(' / '):'—'}</span></div></>}</div></section>
+
+export function ControllerPreview({originalAvailable,open}:{originalAvailable:boolean;open:()=>void}):JSX.Element {
+  const sample=usePreviewSample()
+  const raw=originalAvailable ? sample?.centerRaw : null
+  const imu=originalAvailable && sample?.imuBytes ? sensorWords(sample.imuBytes) : []
+  const keys=originalAvailable ? sample?.recordKeys : null
+  const labels:Record<number,string>={1:'↑',2:'↓',3:'←',4:'→',5:'LB',6:'RB',7:'LS',8:'RS',9:'A',10:'B',11:'X',12:'Y',13:'Home',14:'View',15:'Menu',16:'Capture',17:'L4',18:'R4',31:'L5',32:'R5',40:'↖',41:'↗',42:'↙',43:'↘'}
+  const pressed=keys?.filter(k=>k!==0).map(k=>labels[k]??'Key '+k)
+  const pair=(x:number,y:number)=>x.toFixed(3)+' / '+y.toFixed(3)
+  return <section className="card live-readings" aria-label="Live inputs">
+    <div className="tune-section"><h3>Live inputs</h3>
+      <span style={{color:sample?'var(--good)':undefined}}>{sample?'Receiving data':'Waiting for input reports'}</span>
+    </div>
+    <table className="tbl">
+      <thead><tr><th>Control</th><th>Left</th><th>Right</th></tr></thead>
+      <tbody>
+        {originalAvailable && <tr><th>Original X / Y</th><td>{raw?pair(raw.lx,raw.ly):'—'}</td><td>{raw?pair(raw.rx,raw.ry):'—'}</td></tr>}
+        <tr><th>Output X / Y</th><td>{sample?pair(signedAxis(sample.lx),signedAxis(sample.ly)):'—'}</td><td>{sample?pair(signedAxis(sample.rx),signedAxis(sample.ry)):'—'}</td></tr>
+        <tr><th>Trigger</th>{[sample?.lt,sample?.rt].map((value,i)=><td key={i}>
+          {value===undefined?'—':(value/2.55).toFixed(1)+'%'}
+          <div className="live-level" aria-hidden="true"><span style={{width:((value??0)/255*100)+'%'}}/></div>
+        </td>)}</tr>
+      </tbody>
+    </table>
+    {originalAvailable && <>
+      <div className="row spread wrap"><span>Buttons pressed</span><strong>{pressed?.join(' · ') || (keys?'None':'—')}</strong></div>
+      <details><summary>Motion sensors</summary>
+        <p>Gyro XYZ · {imu.length?imu.slice(0,3).join(' / '):'—'}</p>
+        <p>Accelerometer XYZ · {imu.length?imu.slice(3).join(' / '):'—'}</p>
+        <small>Raw sensor counts</small>
+      </details>
+    </>}
+    <button className="btn ghost sm" onClick={open}>Open input monitor ↗</button>
+  </section>
 }

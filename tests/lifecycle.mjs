@@ -12,6 +12,14 @@ if (!process.argv.includes('--child')) {
   mkdirSync(folder, { recursive: true })
   const electron = `
     import {EventEmitter} from 'node:events';
+    export const utilityProcess = {
+      fork() {
+        const worker = new EventEmitter()
+        worker.postMessage = () => queueMicrotask(() => worker.emit('message', [{path:'test-pad',live:null}]))
+        worker.kill = () => worker.emit('exit', 0)
+        return worker
+      }
+    }
     export const app=new EventEmitter();app.setAppUserModelId=id=>{app.appId=id};app.isPackaged=false;app.requestSingleInstanceLock=()=>true;app.whenReady=()=>Promise.resolve();app.getPath=()=>${JSON.stringify(folder)}+'/'+process.argv[3];app.getVersion=()=> 'test';
     const m=globalThis.__m={app,handlers:new Map(),messages:[],quits:0,writes:0,profile:Uint8Array.from({length:1070},(_,i)=>i%256)};
     app.quit=()=>{let prevented=false;app.emit('before-quit',{preventDefault(){prevented=true}});if(!prevented){m.quits++;app.emit('will-quit')}};
@@ -55,6 +63,7 @@ if (!process.argv.includes('--child')) {
   const m = globalThis.__m, controller = globalThis.__controller
   const call = async (channel, ...args) => m.handlers.get(channel)({}, ...args)
   const prompt = () => m.messages.filter((item) => item.channel === 'rc:quitPrompt').at(-1)?.payload
+  assert.equal((await call('device:discover')).ok, true)
   m.profile[916]|=1;m.profile[952]|=1
   assert.equal((await call('device:connect', 'test-pad')).ok, true)
   const guardResult = await call('games:status')

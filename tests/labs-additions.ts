@@ -17,3 +17,23 @@ for(const edit of [{kind:'stick',side:2,patch:{}},{kind:'stick',side:0,patch:{ci
 assert.throws(()=>validateLeadJoyRequest({...req,slot:4}))
 assert.throws(()=>validateLeadJoyRequest({...req,edits:Array(26).fill(req.edits[0])}))
 console.log('Immediate staging: exact curve bytes, reserved fields and spline roundtrip; LeadJoy request validation passed.')
+
+import { fit, move, preview, validPoints } from '../src/shared/curve-editor'
+import { addDesignPoint } from '../src/shared/sticklab'
+const cramped = [{x:50,y:40},{x:51,y:70}]
+assert.deepEqual(addDesignPoint(cramped),cramped)
+assert.equal(validPoints([...cramped,cramped[1]]),false)
+assert.deepEqual(move(design,1,{x:128,y:-4},false)[1],{x:127,y:0})
+assert.deepEqual(move(design,1,{x:128,y:88},true)[1],{x:64,y:88})
+assert.deepEqual(fit(design,false),design)
+assert.equal(preview(design,false,design).error,0)
+const kink = [{x:0,y:0},{x:32,y:128},{x:255,y:255}]
+for(const smooth of [false,true]){
+  const fitted = fit(kink,smooth)
+  stageCurve(p,kink,smooth)
+  assert.deepEqual(stick.curve(p),fitted)
+  const chart=preview(kink,smooth,fitted)
+  assert.equal(chart.line[32].y,128)
+  assert.ok(chart.error>=Math.abs(128-fitted[1].y/2))
+}
+assert.throws(()=>stageCurve(p,[cramped[0],cramped[0]],false))

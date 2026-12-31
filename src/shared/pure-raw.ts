@@ -31,3 +31,13 @@ export async function recoverPureRaw(slot:number,path:string,deps:{read:()=>Prom
   throw new Error(`PureRaw recovery stopped; original settings restored. ${(error as Error).message}`)
  }
 }
+
+// G7 Pro 8K 0239 retained the previous curve with stick_en clear, even when
+// readback showed identity points. Keep processing on to load the neutral LUT.
+export function linearFallback(model:string, firmware?:string):boolean {
+  return model==='G7ProCE' && firmware==='0239'
+}
+export function stagePureRaw(packet:Packet,model:string,firmware?:string):void {
+  if(linearFallback(model,firmware))stick.applyRawLinear(packet)
+  else stick.setEnabled(packet,false)
+}

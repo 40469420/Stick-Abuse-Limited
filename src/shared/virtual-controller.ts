@@ -13,7 +13,8 @@ export function selectVirtualSource(sources: VirtualSource[], productId: number 
   return moving.length === 1 && matches.includes(moving[0]) ? moving[0] : undefined
 }
 export interface VirtualConfig { version: 1; model: 'G7ProCE' | 'T3CE'; slot: number; hz: number; bindings: VirtualBinding[] }
-export interface VirtualStatus { available: boolean; active: boolean; installing: boolean; message: string; config: VirtualConfig; source: string | null; reports: number; submitUs: number }
+export type PadSample = Record<"buttons"|"lt"|"rt"|"lx"|"ly"|"rx"|"ry", number>
+export interface VirtualStatus { restoreError?: string; sample?: { physical: PadSample; output: PadSample }; available: boolean; active: boolean; installing: boolean; message: string; config: VirtualConfig; source: string | null; reports: number; submitUs: number }
 export const emptyVirtualConfig = (): VirtualConfig => ({ version: 1, model: 'G7ProCE', slot: 0, hz: 1000, bindings: [] })
 export function virtualSources(model: string): Array<{ value: number; label: string; icon?: number; tag?: string }> {
   return bindingKeys(model).filter(k => k.group === 'Controller' && (k.value <= 20 || k.value >= 31 && k.value <= 37 || k.value >= 40 && k.value <= 43)).map(k => ({ value: k.value, label: k.label, icon: k.value >= 31 && k.value <= 39 ? 17 : k.value, tag: k.value >= 31 && k.value <= 39 ? k.label : undefined }))

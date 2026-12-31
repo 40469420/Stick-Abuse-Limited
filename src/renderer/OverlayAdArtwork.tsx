@@ -8,6 +8,7 @@ export function OverlayAdArtwork(): JSX.Element {
   const [mobile, setMobile] = useState(false)
   const [animate, setAnimate] = useState(false)
   const [loaded, setLoaded] = useState(false)
+  const [missingPoster, setMissingPoster] = useState(false)
   const [failed, setFailed] = useState(false)
   useEffect(() => {
     const narrow = window.matchMedia('(max-width: 700px)')
@@ -20,9 +21,10 @@ export function OverlayAdArtwork(): JSX.Element {
     return () => { narrow.removeEventListener('change', update); reduced.removeEventListener('change', update) }
   }, [])
   return <span className="overlay-ad-artwork">
-    <picture>
+    {missingPoster && !loaded && <span className="overlay-ad-backup"><strong>Gamepad Overlay</strong><span>OBS Studio plugin ↗</span></span>}
+    <picture hidden={missingPoster}>
       <source media="(max-width: 700px)" srcSet={mobilePoster} />
-      <img src={desktopPoster} width="1440" height="288" alt="Gamepad Overlay for OBS Studio. Xbox and PlayStation layouts. Download now for Windows." />
+      <img onError={()=>setMissingPoster(true)} onLoad={()=>setMissingPoster(false)} src={desktopPoster} width="1440" height="288" alt="Gamepad Overlay for OBS Studio. Xbox and PlayStation layouts. Download now for Windows." />
     </picture>
     {animate && !failed && <video key={mobile ? 'mobile' : 'desktop'} src={mobile ? mobileVideo : desktopVideo} muted autoPlay loop playsInline aria-hidden="true" className={loaded ? 'loaded' : ''} onLoadedData={() => setLoaded(true)} onError={() => setFailed(true)} />}
   </span>

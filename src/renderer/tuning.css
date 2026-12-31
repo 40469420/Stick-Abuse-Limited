@@ -1,0 +1,204 @@
+/* Controller workspace */
+.app { --tint:color-mix(in srgb,var(--accent) 11%,var(--bg-1)); --edge:color-mix(in srgb,var(--accent) 24%,var(--line)); grid-template-columns:234px minmax(0,1fr) }
+.app .sidebar {background:var(--bg-1);padding-bottom:56px;min-height:0}
+.app .brand {padding:20px 17px 16px}
+.app .app-brand small {letter-spacing:.04em}
+.app .nav {padding:4px 12px 12px;scrollbar-width:thin}
+.app .nav-group {margin-bottom:18px}
+.app .nav-group h4 {font-size:10px;letter-spacing:.13em;margin:10px 0 6px}
+.app .nav-item {min-height:37px;margin:1px 0;padding:8px 11px;border-radius:8px;transition:background .12s}
+.app .nav-item.active {background:var(--tint);border-color:var(--edge);box-shadow:inset 3px 0 var(--accent)}
+.app .device-panel {background:var(--bg);margin:8px 12px;max-height:33vh;scrollbar-width:thin}
+.app .device-panel summary {min-height:44px}
+.app .device-panel-body {gap:6px!important}
+.app .device-panel-body button {text-align:center;justify-content:center}
+.app .status-bar {padding-top:7px}
+.app .settings-search input {background:var(--bg);font-size:12px}
+.app .topbar {padding:18px 28px;min-height:0}
+.app .page-heading h2 {font-size:25px;letter-spacing:-.04em}
+.app .page-heading .sub {font-size:12px}
+.app .page-eyebrow,.tune-kicker {font-size:10px;font-weight:650;letter-spacing:.14em;color:var(--accent)}
+.app .connection-pill {cursor:pointer;background:var(--bg-1);font:inherit;font-size:12px}
+.app .connection-pill:hover {border-color:var(--accent)}
+.profile-strip {display:flex;flex-wrap:wrap;background:var(--bg-1);align-items:center;position:relative;z-index:12}
+.profile-strip:not(:empty) {border-block:1px solid var(--line)}
+.profile-strip .profile-toolbar {padding:10px 24px;gap:6px;border:none}
+.profile-strip .save-strip {flex:1 1 auto;position:static;padding-left:16px}
+.profile-strip .save-strip .save-status {margin-right:auto}
+.profile-strip .save-strip .pending-review {top:100%;right:24px;z-index:20}
+.app .content {padding:18px 28px 52px;scrollbar-width:thin}
+.app .studio-toolbar {gap:4px;margin-bottom:14px}
+.app .studio-toolbar .btn.ghost {background:none;border-color:transparent;color:var(--text-2)}
+.app .studio-toolbar .btn.ghost:hover {background:var(--bg-2);color:var(--text)}
+.app .studio-toolbar button:nth-child(2) {margin-right:auto}
+.app .studio-toolbar button:first-child:before {content:'↶';margin-right:5px}
+.app .studio-toolbar button:nth-child(2):before {content:'↷';margin-right:5px}
+.tune-pages {display:flex;gap:4px;flex-wrap:wrap;border-bottom:1px solid var(--line);margin:0 0 20px}
+.tune-pages button {display:inline-flex;align-items:center;gap:7px;padding:12px 14px;cursor:pointer;font:inherit;font-weight:550;font-size:13px;color:var(--text-2);background:none;border:0;border-bottom:2px solid transparent;white-space:nowrap}
+.tune-pages button:hover {background:var(--bg-1);color:var(--text)}
+.tune-pages button[aria-pressed=true] {border-color:var(--accent);color:var(--accent);background:linear-gradient(transparent,var(--tint))}
+.tune-pages svg {width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.app .tuning-side {padding:0 0 10px;flex-wrap:wrap}
+.app .tuning-side .btn {min-width:96px;justify-content:center}
+.app .card {padding:20px;border:1px solid var(--line);border-radius:14px;box-shadow:none}
+.app .card h3 {letter-spacing:-.02em;font-size:16px}
+.tune-overview,.tune-columns,.overview-pair,.overview-top {display:grid;gap:18px;min-width:0}
+.tune-columns,.overview-pair {grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
+.tune-columns>.stack {gap:18px;min-width:0}
+.overview-top {grid-template-columns:minmax(300px,.85fr) minmax(0,1.25fr)}
+.tune-device.card {display:flex;flex-direction:column;background:radial-gradient(ellipse at 100% 0%,var(--tint),transparent 72%),var(--bg-1);padding:24px}
+.tune-device .tune-kicker {display:flex;gap:8px;align-items:center;text-transform:uppercase}
+.tune-kicker i {width:7px;height:7px;background:var(--good);border-radius:50%;box-shadow:0 0 0 4px color-mix(in srgb,var(--good) 12%,transparent)}
+.app .tune-device h3 {font-size:25px;line-height:1.2;margin:12px 0 20px}
+.device-numbers {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;padding:18px 0;border-block:1px solid var(--line)}
+.device-numbers span,.tune-section span,.tune-mini span,.tune-device dt {color:var(--text-2);font-size:12px}
+.device-numbers b {display:block;font-size:clamp(17px,1.6vw,24px);letter-spacing:-.03em;margin-top:5px;font-variant-numeric:tabular-nums}
+.device-numbers small {font-size:13px;color:var(--accent)}
+.tune-device dl {display:grid;grid-template-columns:auto 1fr;gap:12px;margin:18px 0;font-size:13px}
+.tune-device dd {text-align:right;margin:0}
+.tune-device button {margin-top:auto;justify-content:space-between}
+.tune-section {display:flex;align-items:baseline;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.tune-section h3 {margin:0;font-size:17px}
+.tune-mini {display:grid;grid-template-columns:1fr 1.15fr;gap:18px;align-items:center;margin:18px 0}
+.tune-mini strong {display:block;font-size:15px;font-weight:550;margin-top:2px}
+.tune-mini strong:not(:last-child) {margin-bottom:12px}
+.tune-mini svg {width:100%;height:94px;overflow:visible;background:repeating-linear-gradient(0deg,var(--line) 0 1px,transparent 1px 25%),repeating-linear-gradient(90deg,var(--line) 0 1px,transparent 1px 25%);color:var(--accent)}
+.curve-workspace .curve-panel:not(.curve-large) .curve-graph {height:clamp(170px,26vh,255px)}
+.curve-workspace .curve-panel {gap:14px}
+.curve-workspace .curve-values {padding:10px 14px;border-radius:8px;background:var(--bg);color:var(--accent)}
+.app .btn,.app .input {border-radius:8px}
+.app .btn:focus-visible,.app button:focus-visible,.app input:focus-visible,.app select:focus-visible {outline:2px solid var(--accent);outline-offset:3px}
+.app .input:focus {border-color:var(--accent)}
+.app select.input {min-height:34px;cursor:pointer;background-color:var(--bg-2)}
+.app .range-control {gap:14px;padding:12px 0}
+.app .range-control+.range-control {border-top:1px solid var(--line)}
+.app .range-value {background:var(--bg);border:1px solid var(--line);border-radius:8px;overflow:hidden;gap:2px}
+.app .range-value .btn,.app .range-value .input {background:none;border:none;border-radius:0}
+.app .range-value .btn:hover {background:var(--tint)}
+.app .range-value input {font-variant-numeric:tabular-nums;color:var(--accent)}
+.app input[type=range] {height:6px;border-radius:8px;accent-color:var(--accent);cursor:pointer}
+.app input[type=range]::-webkit-slider-thumb {width:16px;height:16px;border-radius:50%;background:var(--accent);border:2px solid var(--bg-1);box-shadow:0 0 0 1px var(--accent)}
+.app .content label input[type=checkbox] {appearance:none;flex:none;width:32px;height:18px;margin:0 4px 0 0;border:1px solid var(--line-2);background:var(--bg-2);border-radius:12px;vertical-align:middle;cursor:pointer}
+.app .content label input[type=checkbox]:before {content:'';display:block;width:12px;height:12px;margin:2px;border-radius:50%;background:var(--text-2);transition:transform .14s}
+.app .content label input[type=checkbox]:checked {background:var(--accent);border-color:var(--accent)}
+.app .content label input[type=checkbox]:checked:before {transform:translateX(14px);background:var(--bg)}
+.app .content input:disabled {opacity:.52;cursor:default}
+.app .connect-welcome {max-width:640px;margin:5vh auto;padding:44px 22px;background:radial-gradient(ellipse at top,var(--tint),transparent),var(--bg-1);border:1px solid var(--line);border-radius:18px}
+@media(max-width:1140px){
+ .app {grid-template-columns:200px minmax(0,1fr)}
+ .app .content,.app .topbar {padding:16px 18px}
+ .profile-strip .profile-toolbar {padding:8px 12px}
+ .app .nav-item {font-size:12px}
+ .tune-pages button {padding:11px 9px;gap:5px;font-size:12px}
+ .app .card {padding:16px}
+ .tune-columns {grid-template-columns:1fr}
+ .overview-top {grid-template-columns:minmax(255px,.9fr) minmax(0,1.1fr)}
+.theme-launcher {width:172px}
+}
+@media(max-width:900px){
+ .overview-top,.overview-pair {grid-template-columns:minmax(0,1fr)}
+ .app .connection-pill {max-width:180px}
+ .tune-pages svg {display:none}
+ .app .studio-toolbar .btn {font-size:11px;padding-inline:7px}
+}
+@media(max-width:700px){
+ .app {grid-template-columns:156px minmax(0,1fr)}
+ .app .brand {padding:14px 9px}
+ .app .app-brand-icon {width:22px;height:22px}
+ .app .app-brand small,.app .page-heading .sub,.app .page-eyebrow {display:none}
+ .app .brand h1 {font-size:15px}
+ .app .nav {padding-inline:6px}
+ .app .nav-item {padding:6px;white-space:normal}
+ .app .content,.app .topbar {padding:12px}
+ .theme-launcher {width:128px}
+ .app .topbar {flex-wrap:wrap}
+ .app .tuning-side .btn {min-width:62px}
+ .app .range-control .row {flex-wrap:wrap}
+ .profile-strip .profile-toolbar {gap:4px;padding:6px}
+ .app .profile-toolbar .label {display:none}
+}
+.theme-launcher {width:206px}
+@media(max-width:1140px){.theme-launcher {width:172px}}
+@media(max-width:700px){.theme-launcher {width:128px}}
+.app .tune-device h3 {border:none;padding:0}
+.shape-settings {display:grid;gap:8px}
+.shape-settings .shape-choice:first-child:before,.shape-settings .shape-choice:nth-child(3):before {display:block;width:100%;font-size:12px;color:var(--text-2)}
+.shape-settings .shape-choice:first-child:before {content:'Diagonal boundary'}
+.shape-settings .shape-choice:nth-child(3):before {content:'Response processing';padding-top:12px;border-top:1px solid var(--line);margin-top:5px}
+.shape-settings .shape-choice .btn {min-width:0;flex:1;white-space:normal}
+.app .connect-welcome h3 {font-size:22px;margin:10px 0}
+.app .connect-welcome small {display:block;margin-top:20px;color:var(--text-2)}
+.app .connect-welcome .btn {margin-top:14px}
+@media(max-height:750px){
+ .app .topbar {padding-block:10px}
+ .app .page-eyebrow,.app .page-heading .sub {display:none}
+ .app .brand {padding-block:10px}
+ .app .nav-item {min-height:32px;padding-block:5px}
+ .app .nav-group {margin-bottom:8px}
+ .app .nav-group h4 {margin-block:5px}
+}
+
+.live-readings {display:flex;flex-direction:column;gap:18px;min-width:0;font-size:13px}
+.live-readings .tbl {table-layout:fixed;width:100%;font-size:13px;font-variant-numeric:tabular-nums}
+.live-readings .tbl td,.live-readings .tbl th {text-align:left;padding:13px 5px;overflow-wrap:anywhere}
+.live-readings .tbl tbody th {color:var(--text-2);font-weight:400;text-transform:none;letter-spacing:normal;font-size:13px}
+.live-readings details {margin-top:auto;color:var(--text-2);border-top:1px solid var(--line);padding-top:14px}
+.live-readings summary {cursor:pointer}
+.live-readings strong {overflow-wrap:anywhere}
+.app .live-readings table.tbl {display:table;width:100%;table-layout:fixed}
+/* Live inputs */
+.live-workspace,.scope-controls,.input-scope {display:grid;gap:16px;min-width:0;grid-template-columns:minmax(0,1fr)}
+.scope-controls .row {gap:10px}
+.scope-controls .hint {margin:0;padding:0}
+.scope-controls.card {gap:12px;padding-block:16px}
+.scope-results {font-variant-numeric:tabular-nums}
+@media(max-height:850px){.scope-grid {width:min(100%,246px)}}
+.scope-controls label {font-size:12px;cursor:pointer}
+.scope-controls label:first-of-type {margin-left:auto}
+.input-scope.card {gap:9px;background:radial-gradient(ellipse at 50% 20%,var(--tint),transparent 50%),var(--bg-1)}
+.scope-grid {width:min(100%,310px);justify-self:center;display:block}
+.scope-row {display:grid;grid-template-columns:1fr auto 62px;gap:12px;align-items:center;font-size:13px}
+.scope-row code {font-size:12px;color:var(--text-2)}
+.scope-row b,.scope-results strong {text-align:right;font-weight:550;font-variant-numeric:tabular-nums}
+.scope-trigger {border-top:1px solid var(--line);padding-top:16px;margin-top:8px;font-size:13px}
+.travel-track {height:6px;border-radius:6px;overflow:hidden;background:var(--line-2)}
+.travel-track div {height:100%;background:var(--accent)}
+.scope-travel {width:100%;height:44px;background:var(--bg);border-radius:6px}
+.scope-results {display:grid;grid-template-columns:auto auto;font-size:12px;gap:9px;margin-top:6px}
+.scope-results span,.scope-info {color:var(--text-2)}
+.scope-info {line-height:1.65}
+@media(max-width:1150px){.scope-row {gap:4px;font-size:12px}.scope-row code{font-size:11px}.scope-controls label:first-of-type{margin-left:0}}
+@media(max-width:560px){.scope-row {grid-template-columns:1fr auto}.scope-row code {grid-row:2;grid-column:span 2}.scope-results{grid-template-columns:1fr}.scope-results strong{text-align:left}}
+
+/* Compact editor, with an optional full-size plot. */
+.curve-workspace {container-type:inline-size;max-width:1000px;margin-inline:auto}
+.app .curve-workspace .curve-panel {padding:16px;gap:12px}
+.curve-panel > .row:first-child {border-bottom:1px solid var(--line);padding-bottom:10px;gap:10px}
+.curve-panel > .row:first-child h3 {margin:0 auto 0 0}
+.curve-panel .curve-presets {border:0;padding:0;gap:8px}
+.curve-layout {display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:18px}
+.curve-inspector,.curve-plot-area {display:flex;flex-direction:column;min-width:0;gap:10px}
+.curve-inspector {padding-left:16px;border-left:1px solid var(--line)}
+.curve-inspector .hint {margin:0;font-size:12px}
+.curve-inspector .row {gap:6px}
+.curve-inspector .curve-fields select {width:100%}
+.curve-inspector .curve-fields input.input {width:61px}
+.curve-inspector .curve-fields label {gap:3px}
+.curve-inspector .curve-fields .btn {padding-inline:7px}
+.curve-inspector .machixo-details {gap:4px}
+.curve-inspector .machixo-details button {padding:4px 6px}
+.curve-inspector .machixo-details small {line-height:1.4;color:var(--text-2)}
+.curve-tips {font-size:12px;color:var(--text-2)}
+.curve-tips summary {cursor:pointer}
+.curve-workspace .curve-key {gap:10px;font-size:11px}
+.curve-workspace .curve-values {font-size:11px;padding:7px 10px;text-align:center}
+.curve-plot-area .row {font-size:12px}
+.curve-workspace .curve-graph {margin:10px 15px 23px 36px}
+@container (max-width:710px){
+ .curve-panel:not(.curve-large) .curve-layout {grid-template-columns:minmax(0,1fr)}
+ .curve-panel:not(.curve-large) .curve-inspector {padding-left:0;border-left:0}
+ .curve-panel .curve-presets {order:3;width:100%}
+}
+@media(max-width:810px){
+ .curve-panel.curve-large .curve-layout {grid-template-columns:minmax(0,1fr)}
+}

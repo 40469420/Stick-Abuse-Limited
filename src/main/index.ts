@@ -20,7 +20,9 @@ import { app, BrowserWindow, dialog, ipcMain, session, shell, Tray, Menu, native
 import { existsSync, readFileSync, writeFileSync, mkdirSync, unlinkSync, renameSync } from 'node:fs'
 import { join } from 'node:path'
 import { Controller, type DeviceInfo } from './controller'
-import { discover, discoverLive } from './hid'
+import { discover } from './hid'
+import { createScanner } from './scanner'
+import { utilityProcess } from 'electron'
 import { steamInfo, exportApexDeadzones, listInstalledGames, exportDeadzonesToGames } from './steam'
 import { PROFILE_LENGTH } from '../shared/protocol'
 import { MariusReader, discoverMarius } from './marius'
@@ -90,11 +92,10 @@ let virtualKeyboardOwner:string|null=null
 const updateVirtualPause=():void=>virtualController.pause(!!recording||!!virtualKeyboardOwner)
 let recording: { id: string; recorder: SequenceRecorder; started: number; error: string | null; lastReport: number } | null = null
 const resetStatus = (): RcResetStatus => ({ enabled: resetEnabled, running: resetting, message: resetMessage })
-let lastApexAlert: string | null = null
 const apexGuard = new ApexGuard({
   list: listApex, kill: killApex,
   rc: readGuardRc,
-  changed: status => { send('apex:status',status); if(status.alert && status.alert !== lastApexAlert) showWindow(); lastApexAlert=status.alert }
+  changed: status => send('apex:status',status)
 })
 async function readRcProfiles(): Promise<Array<{ slot: number; bytes: Uint8Array }>> {
   const slot=await controller.getCurrentProfile()
@@ -115,10 +116,9 @@ async function readGuardRc(): Promise<boolean | null> {
     finally { if (guardRead === pending) guardRead = null; ioJobs-- }
   }
 const gameKeys = Object.keys(GUARDED_GAMES) as GuardedGame[]
-const gameAlerts: Partial<Record<GuardedGame, string | null>> = {}
 const gameGuards = Object.fromEntries(gameKeys.map(game => [game, new ApexGuard({
   rc: readGuardRc, list: () => listGame(game), kill: target => killGame(game, target),
-  changed: status => { send('games:status', gameStatuses()); if (status.alert && status.alert !== gameAlerts[game]) showWindow(); gameAlerts[game] = status.alert }
+  changed: () => send('games:status', gameStatuses())
 }, GUARDED_GAMES[game].name)])) as Record<GuardedGame, ApexGuard>
 function gameStatuses(): GameGuardStatuses { return Object.fromEntries(gameKeys.map(game => [game, {...gameGuards[game].status}])) as GameGuardStatuses }
 let gameEnabled: Partial<Record<GuardedGame, boolean>> = {}
@@ -214,7 +214,7 @@ async function requestQuit(): Promise<void> {
         detail = `Both sticks in the active profile (P${slot}) will be reset to level 0. Other profiles are kept.`
       } finally { ioJobs-- }
     }
-  } catch (e) { detail = `RC state is unknown. ${(e as Error).message} Yes attempts a verified reset; No quits without resetting.` }
+  } catch (e) { detail = `RC state is unknown. ${(e as Error).message}` }
   finally { closeChecking = false }
   if (neutral) { finishQuit(); return }
   // Never rely on the automatic-reset preference for this mandatory quit check.
@@ -544,7 +544,10 @@ handle('firmware:openBackup', async () => {
   return true
 })
 
-handle('device:discover', () => discoverLive())
+const scanControllers = createScanner(() => utilityProcess.fork(join(__dirname, 'scan-worker.js'), [], {
+  serviceName: 'Stick Abuse controller discovery'
+}))
+handle('device:discover', () => scanControllers(controller.transport.currentPath))
 handle('leadjoy:job', async (req:LjRequest) => {
  validateLeadJoyRequest(req)
  if(controller.isOpen) throw new Error('Disconnect the GameSir session before opening LeadJoy.')
